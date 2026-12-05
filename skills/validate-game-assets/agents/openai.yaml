@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate game assets"
+  short_description: "Review game art against references and requirements"
+  default_prompt: "Validate these game assets against the approved references and structured visual requirements."

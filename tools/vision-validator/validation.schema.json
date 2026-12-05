@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudio.local/schemas/visual-validation-input-1.0.json",
+  "title": "AI Studio visual validation request",
+  "type": "object",
+  "required": ["schema_version", "asset_id", "task_type", "references", "assets", "specification"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "asset_id": {"type": "string", "minLength": 1},
+    "task_type": {"enum": ["starting_image", "scene_art", "video", "sprite", "handoff"]},
+    "references": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/input"}},
+    "assets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/input"}},
+    "specification": {"type": "object", "description": "Character, action, narrative, art direction, view, camera, props, and endpoint requirements."},
+    "additional_checks": {"type": "array", "items": {"type": "string"}},
+    "video_sampling": {"type": "object", "properties": {"representative_count": {"type": "integer", "minimum": 2, "maximum": 40}, "timestamps_seconds": {"type": "array", "items": {"type": "number", "minimum": 0}}, "transition_windows_seconds": {"type": "array", "items": {"type": "object", "required": ["center"], "properties": {"center": {"type": "number", "minimum": 0}, "radius": {"type": "number", "minimum": 0}, "samples": {"type": "integer", "minimum": 2, "maximum": 20}}}}, "loop_boundaries_seconds": {"type": "array", "items": {"type": "number", "minimum": 0}}, "boundary_window_seconds": {"type": "number", "minimum": 0}, "individual_frame_attachments": {"type": "integer", "minimum": 1, "maximum": 8}}},
+    "reference_maturity": {"enum": ["approved", "provisional", "synthetic_test"]}
+  },
+  "$defs": {"input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}, "role": {"type": "string"}, "label": {"type": "string"}, "pixel_art": {"type": "boolean"}}}}
+}

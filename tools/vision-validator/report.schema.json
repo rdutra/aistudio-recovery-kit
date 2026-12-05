@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudio.local/schemas/visual-validation-report-1.0.json",
+  "title": "AI Studio Semantic Visual Validation Report",
+  "type": "object",
+  "required": ["schema_version", "provider", "asset_id", "outcome", "checks", "inputs", "limitations", "corrective_attempt", "corrective_round_limit"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "provider": {"type": "object", "required": ["id", "model"], "properties": {"id": {"type": "string"}, "model": {"type": "string"}, "version": {"type": ["string", "null"]}}},
+    "asset_id": {"type": "string"},
+    "outcome": {"enum": ["PASS", "WARN", "FAIL", "REVIEW_REQUIRED"]},
+    "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+    "inputs": {"type": "object"},
+    "summary": {"type": "string"},
+    "corrective_prompt": {"type": ["string", "null"]},
+    "corrective_attempt": {"type": "integer", "minimum": 0, "maximum": 3},
+    "corrective_round_limit": {"type": "integer", "minimum": 0, "maximum": 3},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {"check": {"type": "object", "required": ["name", "status", "evidence", "confidence", "detected_issues", "severity", "recommended_action", "corrective_generation_instructions"], "properties": {"name": {"type": "string"}, "status": {"enum": ["PASS", "WARN", "FAIL", "REVIEW_REQUIRED"]}, "evidence": {"type": "array", "items": {"type": "string"}}, "confidence": {"type": "number", "minimum": 0, "maximum": 1}, "detected_issues": {"type": "array", "items": {"type": "string"}}, "severity": {"enum": ["INFO", "LOW", "MEDIUM", "HIGH", "BLOCKER"]}, "recommended_action": {"type": "string"}, "corrective_generation_instructions": {"type": "string"}}}}
+}

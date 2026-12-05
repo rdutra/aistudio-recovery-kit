@@ -47,7 +47,7 @@ fi
 (cd "$TOOLS/ACE-Step-1.5" && uv sync)
 
 mkdir -p "$SKILL_DEST"
-for skill in generate-game-art generate-game-music generate-game-sfx generate-game-cinematic generate-game-animation; do
+for skill in generate-game-art generate-game-music generate-game-sfx generate-game-cinematic generate-game-animation validate-game-assets; do
   source="$ROOT/skills/$skill"
   target="$SKILL_DEST/$skill"
   if [[ -d "$source" ]]; then
@@ -56,7 +56,7 @@ for skill in generate-game-art generate-game-music generate-game-sfx generate-ga
   fi
 done
 
-mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video" "$ROOT/outputs/animations"
+mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video" "$ROOT/outputs/animations" "$ROOT/outputs/vision-validation"
 echo
 echo "Core tools installed. Sign in to Codex by running: codex"
 echo "Then run ./scripts/download-audio-models.sh for audio models."

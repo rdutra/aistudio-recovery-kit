@@ -26,7 +26,8 @@ Core setup does not automatically download model weights. The audio and optional
 - **Phosphene** video client; Pinokio manages the Phosphene engine, Python environment, and LTX model files.
 - **Sprite processor and technical QA** under `tools/sprite-processor/` for deterministic, timestamp-aware video-to-sprite exports, read-only animation validation, and visual diagnostics. FFmpeg/FFprobe are installed by setup; Python dependencies use an isolated virtual environment.
 - **Character animation generator** skill at `skills/generate-game-animation/` and orchestrator at `tools/game-animation/`. It prepares approved starting images, schedules Phosphene I2V using the shared GPU lock, and runs sprite processing/QC without publishing to a game repository.
-- **Shared GPU scheduler** and four skills: game art, music, SFX, and cinematics.
+- **Semantic visual validator** skill at `skills/validate-game-assets/` and provider framework at `tools/vision-validator/`. It defaults to Terra through authenticated Codex CLI, compares references to still images or timestamped video samples, and records conservative structured results. It remains separate from deterministic technical QC.
+- **Shared GPU scheduler** and generation skills for game art, music, SFX, cinematics, and character animation.
 
 ## Models
 

@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "asset_id": "designated-synthetic-idle-smoke",
+  "task_type": "video",
+  "references": [
+    {
+      "path": "../tests/fixtures/designated-smoke-character.png",
+      "role": "designated_synthetic_reference",
+      "label": "Synthetic geometric test character; not production character art"
+    }
+  ],
+  "assets": [
+    {
+      "path": "../tests/fixtures/designated-smoke-generated-contact-sheet.png",
+      "role": "processed_sprite_contact_sheet",
+      "label": "Actual Phosphene smoke render sprite sheet"
+    },
+    {
+      "path": "../tests/fixtures/designated-smoke-generated-video.mp4",
+      "role": "video",
+      "label": "Actual Phosphene synthetic idle smoke video"
+    }
+  ],
+  "specification": {
+    "character": "A simple synthetic geometric human test figure, not an established character likeness.",
+    "action": "Short idle motion, holding a stable standing pose.",
+    "camera": "Fixed side view, stable framing and scale.",
+    "background": "Uniform chroma green.",
+    "narrative": "A neutral test render without additional props or story elements."
+  },
+  "reference_maturity": "synthetic_test",
+  "video_sampling": {
+    "representative_count": 5,
+    "transition_windows_seconds": [],
+    "loop_boundaries_seconds": [0.375],
+    "boundary_window_seconds": 0.15,
+    "individual_frame_attachments": 3
+  }
+}
