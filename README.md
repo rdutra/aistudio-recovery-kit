@@ -24,7 +24,7 @@ Core setup does not automatically download model weights. The audio and optional
 - **ACE-Step 1.5** and our API client. The upstream source is cloned at the commit recorded in `versions.lock`.
 - **MLX AudioGen** SFX client, plus its Python requirements.
 - **Phosphene** video client; Pinokio manages the Phosphene engine, Python environment, and LTX model files.
-- **Sprite processor** under `tools/sprite-processor/` for deterministic, timestamp-aware video-to-sprite exports. FFmpeg/FFprobe are installed by setup; Python dependencies use an isolated virtual environment.
+- **Sprite processor and technical QA** under `tools/sprite-processor/` for deterministic, timestamp-aware video-to-sprite exports, read-only animation validation, and visual diagnostics. FFmpeg/FFprobe are installed by setup; Python dependencies use an isolated virtual environment.
 - **Shared GPU scheduler** and four skills: game art, music, SFX, and cinematics.
 
 ## Models

@@ -1,0 +1,13 @@
+{
+  "fixture_source": "synthetic tests generated at runtime; no real prototype videos were available",
+  "cases": [
+    {"id":"per_frame_resize_wobble","expected":"WARN when a configured stable scale ROI varies by more than 2%"},
+    {"id":"green_spill_on_dark_background","expected":"WARN on configured green-dominant foreground pixels"},
+    {"id":"adaptive_palette_corruption","expected":"FAIL on any foreground RGB outside the approved literal palette"},
+    {"id":"clipped_feet_at_video_edge","expected":"REVIEW_REQUIRED on foreground touching source boundary"},
+    {"id":"intentional_chair_movement","expected":"Measure only configured stationary prop ROI; no automatic correction"},
+    {"id":"incompatible_state_handoff","expected":"FAIL exact RGBA handoff mismatch after documented integer registration"},
+    {"id":"false_loop_from_held_pose","expected":"REVIEW_REQUIRED when endpoints match but sequence has no temporal motion"},
+    {"id":"camera_translation_and_zoom","expected":"Measure drift only from explicit stationary camera ROI"}
+  ]
+}

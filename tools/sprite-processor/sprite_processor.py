@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 class ProcessingError(RuntimeError):
@@ -55,6 +55,7 @@ def probe_video(path: Path, ffprobe: str = "ffprobe") -> dict:
     if not timestamps or any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ProcessingError("Frame timestamps are missing, duplicated, or non-monotonic")
     data["frame_timestamps"] = timestamps
+    data["frame_durations"] = [float(f["pkt_duration_time"]) if f.get("pkt_duration_time") not in (None, "N/A") else None for f in frames]
     return data
 
 
@@ -84,6 +85,17 @@ def sample_indices(timestamps: list[float], fps: float, endpoints: bool = True) 
     if endpoints:
         ids.update((0, len(timestamps) - 1))
     return sorted(ids)
+
+
+def gif_delays(durations_sec: list[float]) -> list[int]:
+    """Quantize continuous durations to GIF centiseconds without cumulative timing drift."""
+    result=[]; elapsed=0.0; previous_boundary=0
+    for duration in durations_sec:
+        elapsed += max(0.0,float(duration))
+        boundary = int(round(elapsed*100.0))
+        delay = max(10,(boundary-previous_boundary)*10)
+        result.append(delay); previous_boundary=boundary
+    return result
 
 
 def matte(rgb: np.ndarray, cfg: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -224,7 +236,7 @@ def process(config_path: Path, output_root: Path, ffmpeg: str = "ffmpeg", ffprob
             oy = anchor_dst[1] - float(anchor_src[1]) * scale
             pal = palette_colors(cfg)
             out_frames=[]; frame_meta=[]; clipping=[]
-            for i, rgb, alpha in decoded:
+            for position,(i, rgb, alpha) in enumerate(decoded):
                 clean = map_palette(rgb, alpha, pal)
                 rgba = np.dstack([clean, alpha])
                 mat = np.array([[scale, 0, ox], [0, scale, oy]], dtype=np.float32)
@@ -232,7 +244,11 @@ def process(config_path: Path, output_root: Path, ffmpeg: str = "ffmpeg", ffprob
                                              borderMode=cv2.BORDER_CONSTANT, borderValue=(0,0,0,0))
                 if np.any(transformed[0,:,3]) or np.any(transformed[-1,:,3]) or np.any(transformed[:,0,3]) or np.any(transformed[:,-1,3]): clipping.append(i)
                 im=Image.fromarray(transformed); out_frames.append(im)
-                frame_meta.append({"source_index":i,"timestamp_sec":src_frames[i],"duration_sec":(src_frames[i+1]-src_frames[i]) if i+1<len(src_frames) else 1/float(cfg["target_fps"])})
+                if position+1<len(ids): duration=src_frames[ids[position+1]]-src_frames[i]
+                else:
+                    source_durations=probe.get("frame_durations",[])
+                    duration=source_durations[i] if i<len(source_durations) and source_durations[i] else (src_frames[i]-src_frames[ids[position-1]] if position else 1/float(cfg["target_fps"]))
+                frame_meta.append({"source_index":i,"timestamp_sec":src_frames[i],"duration_sec":duration,"rgba_sha256":hashlib.sha256(im.tobytes()).hexdigest()})
             cw,ch=frame_w,frame_h; cols=int(cfg["columns"]); rows=math.ceil(len(out_frames)/cols)
             rgba_sheet=Image.new("RGBA",(cw*cols,ch*rows),(0,0,0,0))
             green_sheet=Image.new("RGB",(cw*cols,ch*rows),(0,255,0))
@@ -255,7 +271,7 @@ def process(config_path: Path, output_root: Path, ffmpeg: str = "ffmpeg", ffprob
             for frame in out_frames:
                 opaque=Image.new("RGB",(cw,ch),(0,255,0)); opaque.paste(frame.convert("RGB"),(0,0),frame.getchannel("A"))
                 gif_frames.append(opaque.quantize(palette=pal_image,dither=Image.Dither.NONE))
-            durations=[max(10,round(x["duration_sec"]*1000/10)*10) for x in frame_meta]
+            durations=gif_delays([x["duration_sec"] for x in frame_meta])
             gif_frames[0].save(target/f"{cfg['id']}_preview.gif",save_all=True,append_images=gif_frames[1:],duration=durations,loop=0 if cfg["loop"] else 1,disposal=2,optimize=False)
             contact_sheet(out_frames,cols,(cw,ch)).save(target/"contact_sheet.png")
             for i,fr in enumerate(out_frames): fr.save(target/f".qc-frame-{i:05d}.png")
@@ -270,7 +286,7 @@ def process(config_path: Path, output_root: Path, ffmpeg: str = "ffmpeg", ffprob
                 value=cfg.get(key)
                 if value:
                     p=(config_path.parent/value).resolve()
-                    refs.append({"path":str(p),"exists":p.is_file(),"sha256":sha256(p) if p.is_file() else None})
+                    refs.append({"id":key,"path":str(p),"exists":p.is_file(),"sha256":sha256(p) if p.is_file() else None})
                     if not p.is_file(): issues.append({"code":"MISSING_REFERENCE","severity":"blocker","message":f"Missing required {key}: {p}"})
                 else:
                     issues.append({"code":"MISSING_REFERENCE","severity":"blocker","message":f"No {key} was supplied; production approval requires explicit reference/continuity review."})
@@ -309,19 +325,28 @@ def validate_config(c: dict) -> None:
 
 def main(argv=None) -> int:
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("config",type=Path,help="Versioned JSON animation configuration")
+    p.add_argument("config",type=Path,nargs="?",help="Versioned JSON animation configuration")
     p.add_argument("--output-root",type=Path,default=Path("outputs/sprites"))
     p.add_argument("--ffmpeg",default="ffmpeg"); p.add_argument("--ffprobe",default="ffprobe")
     p.add_argument("--dry-run",action="store_true",help="Validate config and source metadata without writing outputs")
+    p.add_argument("--qa",type=Path,help="Run read-only QA on an existing asset revision directory")
+    p.add_argument("--qa-output",type=Path,help="New diagnostics output directory (must not already exist)")
     args=p.parse_args(argv)
     try:
+        if args.qa:
+            from quality_assurance import run_qa
+            result=run_qa(args.qa,args.qa_output,args.ffmpeg,args.ffprobe)
+            report=json.loads((result/"qa_report.json").read_text())
+            print(f"{result}\nstatus={report['overall_status']}")
+            return 1 if report["overall_status"]=="FAIL" else 0
+        if args.config is None: p.error("config is required unless --qa is used")
         if args.dry_run:
             cfg=json.loads(args.config.read_text()); validate_config(cfg)
             source=Path(cfg["source_video"]); source=source if source.is_absolute() else args.config.resolve().parent/source
             print(json.dumps({"config_valid":True,"source_exists":source.is_file(),"output_root":str(args.output_root)},indent=2)); return 0
         result=process(args.config,args.output_root,args.ffmpeg,args.ffprobe)
         print(result); return 0
-    except ProcessingError as e:
+    except (RuntimeError,OSError) as e:
         print(f"sprite-processor: {e}",file=sys.stderr); return 2
 
 

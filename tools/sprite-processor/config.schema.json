@@ -26,8 +26,23 @@
     "matte": {"type": "object", "properties": {"min_green": {"type": "integer", "minimum": 0, "maximum": 255}, "green_excess": {"type": "integer", "minimum": 0}, "exact_color_distance": {"type": "integer", "minimum": 0}, "min_component_area": {"type": "integer", "minimum": 0}, "thin_feature_span": {"type": "integer", "minimum": 1}, "spill_excess": {"type": "integer", "minimum": 0}, "spill_limit": {"type": "integer", "minimum": 0}}, "additionalProperties": false},
     "anchor": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["ground_contact", "ground", "pelvis", "seat", "prop"]}, "px": {"$ref": "#/$defs/point"}, "source_px": {"$ref": "#/$defs/point"}}, "additionalProperties": false},
     "prop_mode": {"enum": ["character_only", "character_and_chair", "character_and_prop", "composite"]},
-    "require_review": {"type": "boolean", "default": true}
+    "require_review": {"type": "boolean", "default": true},
+    "qa": {
+      "type": "object",
+      "properties": {
+        "expected_frame_count": {"type": "integer", "minimum": 1},
+        "camera_roi": {"$ref": "#/$defs/rect"},
+        "anchor_roi": {"$ref": "#/$defs/rect"},
+        "character_scale_roi": {"$ref": "#/$defs/rect"},
+        "stationary_prop_roi": {"$ref": "#/$defs/rect"},
+        "thresholds": {"type": "object", "additionalProperties": {"type": "number"}},
+        "characters": {"type": "object", "additionalProperties": {"$ref": "#/$defs/threshold_profile"}},
+        "animation_types": {"type": "object", "additionalProperties": {"$ref": "#/$defs/threshold_profile"}},
+        "handoff": {"type": "object", "properties": {"previous_endpoint": {"type": "string"}, "offset_xy": {"$ref": "#/$defs/point"}, "exclude_regions": {"type": "array", "items": {"$ref": "#/$defs/rect"}}, "allowed_different_pixels": {"type": "integer", "minimum": 0}}, "additionalProperties": false}
+      },
+      "additionalProperties": false
+    }
   },
-  "$defs": {"rgb": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}], "minItems": 3, "maxItems": 3}, "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2}},
+  "$defs": {"rgb": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}], "minItems": 3, "maxItems": 3}, "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2}, "rect": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 4, "maxItems": 4}, "threshold_profile": {"type": "object", "properties": {"thresholds": {"type": "object", "additionalProperties": {"type": "number"}}}, "additionalProperties": false}},
   "additionalProperties": false
 }
