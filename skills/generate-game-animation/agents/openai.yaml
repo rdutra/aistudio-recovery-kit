@@ -1,0 +1,4 @@
+interface:
+  display_name: "Generate game animation"
+  short_description: "Generate character animations with Phosphene"
+  default_prompt: "Create a game character animation from the provided animation spec."

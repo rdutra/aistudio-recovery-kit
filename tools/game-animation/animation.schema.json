@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudio.local/game-animation/animation.schema.json",
+  "title": "AI Studio game character animation specification",
+  "type": "object",
+  "required": ["schema_version", "id", "character", "starting_image", "starting_pose", "orientation", "action", "camera", "palette", "duration_seconds", "loop_behavior", "prop_ownership", "intended_endpoint", "generation", "output_requirements", "preparation"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"},
+    "character": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"},
+    "revision": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$", "default": "r001"},
+    "starting_image": {"type": "string"},
+    "previous_endpoint": {"type": "string", "description": "If set, starting_image must resolve to this exact file."},
+    "character_references": {"type": "array", "items": {"type": "object", "required": ["path", "role"], "properties": {"path": {"type": "string"}, "role": {"type": "string"}, "notes": {"type": "string"}}, "additionalProperties": false}},
+    "starting_pose": {"type": "string", "minLength": 1},
+    "orientation": {"type": "string", "minLength": 1},
+    "action": {"enum": ["idle", "walking", "running", "seated_typing", "talking_gesturing", "turning", "sitting_down", "standing_up", "object_interaction", "transition", "composite"]},
+    "movement_mode": {"enum": ["in_place", "travel"], "default": "in_place"},
+    "motion_notes": {"type": "string"},
+    "camera": {"type": "object", "required": ["locked"], "properties": {"locked": {"const": true}, "movement": {"enum": ["none", "locked"]}, "view": {"type": "string"}, "framing": {"type": "string"}, "perspective": {"type": "string"}}, "additionalProperties": false},
+    "palette": {"type": "object", "required": ["path", "version"], "properties": {"path": {"type": "string"}, "version": {"type": "string"}, "accents": {"type": "array", "items": {"$ref": "#/$defs/rgb"}}, "description": {"type": "string"}}, "additionalProperties": false},
+    "duration_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 30},
+    "loop_behavior": {"enum": ["loop", "one_shot"]},
+    "prop_ownership": {"type": "string", "minLength": 1},
+    "intended_endpoint": {"type": "string", "minLength": 1},
+    "transition_link": {"type": "string"},
+    "generation": {"type": "object", "properties": {"quality": {"enum": ["quick", "balanced", "standard", "high"], "default": "balanced"}, "seed": {"type": "integer", "minimum": 0}, "job_timeout_seconds": {"type": "number", "exclusiveMinimum": 0}, "poll_interval_seconds": {"type": "number", "exclusiveMinimum": 0}}, "additionalProperties": false},
+    "preparation": {"type": "object", "properties": {"upscale_factor": {"type": "integer", "minimum": 1, "maximum": 8, "default": 1}, "padding_px": {"type": "object", "properties": {"top": {"type": "integer", "minimum": 0}, "right": {"type": "integer", "minimum": 0}, "bottom": {"type": "integer", "minimum": 0}, "left": {"type": "integer", "minimum": 0}}, "additionalProperties": false}}, "additionalProperties": false},
+    "output_requirements": {"type": "object", "required": ["frame_size", "columns", "target_fps", "anchor"], "properties": {"frame_size": {"$ref": "#/$defs/size"}, "columns": {"type": "integer", "minimum": 1}, "target_fps": {"type": "number", "exclusiveMinimum": 0}, "anchor": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["ground_contact", "ground", "pelvis", "seat", "prop"]}, "px": {"$ref": "#/$defs/point"}, "source_px": {"$ref": "#/$defs/point"}}, "additionalProperties": false}, "scale": {"type": "number", "exclusiveMinimum": 0}, "crop_margin": {"type": "integer", "minimum": 0}, "prop_mode": {"enum": ["character_only", "character_and_chair", "character_and_prop", "composite"]}, "qa": {"type": "object"}, "handoff": {"type": "object", "properties": {"previous_endpoint": {"type": "string"}, "offset_xy": {"$ref": "#/$defs/point"}, "exclude_regions": {"type": "array", "items": {"$ref": "#/$defs/rect"}}, "allowed_different_pixels": {"const": 0}}, "additionalProperties": false}, "matte": {"type": "object"}}, "additionalProperties": false}
+  },
+  "$defs": {"rgb": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}], "minItems": 3, "maxItems": 3}, "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2}, "size": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 2, "maxItems": 2}, "rect": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 4, "maxItems": 4}},
+  "additionalProperties": false
+}

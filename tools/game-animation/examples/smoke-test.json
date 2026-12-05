@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "id": "designated_synthetic_idle_smoke",
+  "character": "synthetic_test_figure",
+  "revision": "r001",
+  "starting_image": "../tests/fixtures/designated-smoke-character.png",
+  "character_references": [],
+  "starting_pose": "standing upright, arms relaxed, facing forward",
+  "orientation": "front view",
+  "action": "idle",
+  "movement_mode": "in_place",
+  "camera": {"locked": true, "movement": "none", "view": "front", "framing": "full body", "perspective": "fixed orthographic"},
+  "palette": {"path": "../../sprite-processor/examples/shared_palette_128.json", "version": "example-1"},
+  "duration_seconds": 0.34,
+  "loop_behavior": "loop",
+  "prop_ownership": "character only; no props",
+  "intended_endpoint": "same standing idle phase, suitable for a short smoke test only",
+  "motion_notes": "Very subtle breathing and a small relaxed hand sway.",
+  "generation": {"quality": "balanced", "seed": 13004, "job_timeout_seconds": 900, "poll_interval_seconds": 5},
+  "preparation": {"upscale_factor": 1, "padding_px": {"top": 0, "right": 0, "bottom": 0, "left": 0}},
+  "output_requirements": {
+    "frame_size": [64, 64],
+    "columns": 3,
+    "target_fps": 12,
+    "anchor": {"type": "ground_contact", "px": [32, 62]},
+    "prop_mode": "character_only"
+  }
+}
