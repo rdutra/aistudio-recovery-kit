@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudio.local/sprite-processor/config.schema.json",
+  "title": "AI Studio Sprite Processor configuration",
+  "type": "object",
+  "required": ["schema_version", "id", "character", "source_video", "animation_type", "target_fps", "frame_size", "columns", "loop", "palette", "chroma_rgb", "anchor"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"},
+    "character": {"type": "string", "minLength": 1},
+    "revision": {"type": "string", "default": "r001"},
+    "source_video": {"type": "string"},
+    "reference_turnaround": {"type": ["string", "null"]},
+    "previous_endpoint": {"type": ["string", "null"]},
+    "transition_link": {"type": ["string", "null"]},
+    "animation_type": {"enum": ["loop", "transition", "composite"]},
+    "target_fps": {"type": "number", "exclusiveMinimum": 0},
+    "frame_size": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 2, "maxItems": 2},
+    "columns": {"type": "integer", "minimum": 1},
+    "loop": {"type": "boolean"},
+    "keep_source_endpoints": {"type": "boolean", "default": true},
+    "crop_margin": {"type": "integer", "minimum": 0, "default": 4},
+    "scale": {"type": "number", "exclusiveMinimum": 0},
+    "palette": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}, "version": {"type": "string"}, "accents": {"type": "array", "items": {"$ref": "#/$defs/rgb"}}}, "additionalProperties": false},
+    "chroma_rgb": {"$ref": "#/$defs/rgb"},
+    "matte": {"type": "object", "properties": {"min_green": {"type": "integer", "minimum": 0, "maximum": 255}, "green_excess": {"type": "integer", "minimum": 0}, "exact_color_distance": {"type": "integer", "minimum": 0}, "min_component_area": {"type": "integer", "minimum": 0}, "thin_feature_span": {"type": "integer", "minimum": 1}, "spill_excess": {"type": "integer", "minimum": 0}, "spill_limit": {"type": "integer", "minimum": 0}}, "additionalProperties": false},
+    "anchor": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["ground_contact", "ground", "pelvis", "seat", "prop"]}, "px": {"$ref": "#/$defs/point"}, "source_px": {"$ref": "#/$defs/point"}}, "additionalProperties": false},
+    "prop_mode": {"enum": ["character_only", "character_and_chair", "character_and_prop", "composite"]},
+    "require_review": {"type": "boolean", "default": true}
+  },
+  "$defs": {"rgb": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}, {"type": "integer", "minimum": 0, "maximum": 255}], "minItems": 3, "maxItems": 3}, "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2}},
+  "additionalProperties": false
+}

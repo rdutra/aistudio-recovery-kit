@@ -37,6 +37,9 @@ make_venv "$TOOLS/ace-step-client"
 
 make_venv "$TOOLS/phosphene-client"
 
+make_venv "$TOOLS/sprite-processor"
+"$TOOLS/sprite-processor/.venv/bin/python" -m pip install -r "$TOOLS/sprite-processor/requirements.txt"
+
 if [[ ! -d "$TOOLS/ACE-Step-1.5/.git" ]]; then
   git clone https://github.com/ace-step/ACE-Step-1.5.git "$TOOLS/ACE-Step-1.5"
   git -C "$TOOLS/ACE-Step-1.5" checkout "$ACE_STEP_COMMIT"

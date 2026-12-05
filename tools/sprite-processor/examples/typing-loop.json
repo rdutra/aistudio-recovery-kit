@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "id": "typing_loop",
+  "character": "example_character",
+  "revision": "r001",
+  "source_video": "typing.mp4",
+  "reference_turnaround": "reference.png",
+  "previous_endpoint": null,
+  "animation_type": "loop",
+  "target_fps": 12,
+  "frame_size": [256, 320],
+  "columns": 8,
+  "loop": true,
+  "keep_source_endpoints": true,
+  "crop_margin": 4,
+  "palette": {"path": "shared_palette_128.json", "version": "example-1", "accents": [[230, 120, 48]]},
+  "chroma_rgb": [0, 255, 0],
+  "matte": {"min_green": 135, "green_excess": 45, "exact_color_distance": 8, "min_component_area": 4, "thin_feature_span": 8, "spill_excess": 30, "spill_limit": 12},
+  "anchor": {"type": "seat", "px": [128, 286], "source_px": null},
+  "prop_mode": "character_and_chair",
+  "require_review": true
+}

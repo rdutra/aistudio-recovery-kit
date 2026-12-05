@@ -24,6 +24,7 @@ Core setup does not automatically download model weights. The audio and optional
 - **ACE-Step 1.5** and our API client. The upstream source is cloned at the commit recorded in `versions.lock`.
 - **MLX AudioGen** SFX client, plus its Python requirements.
 - **Phosphene** video client; Pinokio manages the Phosphene engine, Python environment, and LTX model files.
+- **Sprite processor** under `tools/sprite-processor/` for deterministic, timestamp-aware video-to-sprite exports. FFmpeg/FFprobe are installed by setup; Python dependencies use an isolated virtual environment.
 - **Shared GPU scheduler** and four skills: game art, music, SFX, and cinematics.
 
 ## Models
@@ -48,6 +49,7 @@ In Pinokio, open Discover, find Phosphene, and choose Install. Its base LTX-2.5 
 tools/ace-step-client/.venv/bin/python -m unittest discover -s tools/ace-step-client/tests
 tools/phosphene-client/.venv/bin/python -m unittest discover -s tools/phosphene-client/tests
 tools/mlx-audiocraft/.venv/bin/python -m unittest discover -s tools/mlx-audiocraft/tests
+tools/sprite-processor/.venv/bin/python -m unittest discover -s tools/sprite-processor/tests
 ```
 
 The scripts do not run these checks automatically.
