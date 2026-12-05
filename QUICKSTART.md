@@ -34,21 +34,23 @@ Run `codex` once and sign in with your ChatGPT account. If you use the ChatGPT d
 
 ## 3. Install the models
 
-Download the core Hugging Face models used by image, sound-effects, and music workflows:
+Download the Hugging Face models used by sound-effects and music workflows:
 
 ```sh
-./scripts/download-models.sh
+./scripts/download-audio-models.sh
 ```
 
-This downloads FLUX.2 Klein 4B, AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz language model into the standard Hugging Face cache. The first download takes time and several gigabytes. Some model repositories may require accepting their license or signing in to Hugging Face.
+This downloads AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz language model into the standard Hugging Face cache. The first download takes time and several gigabytes. Some model repositories may require accepting their license or signing in to Hugging Face.
 
-Install Phosphene and its LTX video model through Pinokio:
+To use the separate MFLUX image client with FLUX.2 Klein 4B, download that model independently:
 
 ```sh
-./scripts/install-phosphene.sh
+./scripts/download-image-models.sh
 ```
 
-The Phosphene install needs about 27.5 GB for the base engine before first start; about 10.7 GB of core extras downloads afterward. When the install step finishes, click **Start** in Pinokio and wait for Phosphene to report ready. Its panel is at `http://127.0.0.1:8198`. Optional Q8, High, Hailuo H3, YuE2, and character-training models are separate downloads; install those only if you plan to use those features.
+Skip this if you only plan to use image models managed by Phosphene.
+
+Install Phosphene from Pinokio's UI: open **Discover**, find **Phosphene**, and select **Install**. The base LTX video engine requires substantial disk space (about 27.5 GB before first start, with about 10.7 GB of core extras downloading afterward). When installation finishes, click **Start** and wait for Phosphene to report ready at `http://127.0.0.1:8198`. Optional Q8, High, Hailuo H3, YuE2, and character-training models are separate downloads; install those only if you plan to use those features.
 
 ## 4. Start the services
 
@@ -83,7 +85,7 @@ The skills route the jobs through the shared GPU scheduler where supported and p
 
 ## 6. After setup
 
-- If a generator reports missing weights, rerun `./scripts/download-models.sh` or let that app finish its first-run model download.
+- If an audio generator reports missing weights, rerun `./scripts/download-audio-models.sh`. For MFLUX, rerun `./scripts/download-image-models.sh`; otherwise let the relevant app finish its first-run model download.
 - If a service is unavailable, start its app: ACE-Step in its terminal, Phosphene in Pinokio.
 - Back up `outputs/` separately if you want to preserve generated assets. It is intentionally not stored in Git.
 - Keep the machine on power and avoid starting multiple heavy model downloads or generations at the same time.

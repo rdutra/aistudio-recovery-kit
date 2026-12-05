@@ -10,11 +10,11 @@ For the complete factory-reset recipe, follow [QUICKSTART.md](QUICKSTART.md).
 2. Clone this repository to `~/AIStudio`.
 3. Run `./scripts/setup-macos.sh` to install Homebrew packages, dmux, Codex CLI, Pinokio, the Python clients, ACE-Step, and the four game skills.
 4. Open Pinokio once and complete its first-run setup.
-5. Run `./scripts/download-models.sh` to pre-download the core Hugging Face model repos, or let each tool fetch its weights the first time it runs.
-6. Run `./scripts/install-phosphene.sh` to download Phosphene and run its Pinokio-managed installer. In Pinokio, start the app after installation completes.
+5. Run `./scripts/download-audio-models.sh` to pre-download the audio model repos. Run `./scripts/download-image-models.sh` only if you want the separate FLUX.2 image model; Phosphene manages its own image/video model downloads.
+6. In Pinokio, open **Discover**, find **Phosphene**, and select **Install**. Start it from Pinokio after installation completes.
 7. Run `codex` and sign in. Install ChatGPT desktop separately from [chatgpt.com/download](https://chatgpt.com/download) if you use its Codex app.
 
-The install scripts are safe to rerun. Core setup does not automatically download model weights. `download-models.sh` downloads several gigabytes into Hugging Face's normal cache. Phosphene downloads its weights through its own Pinokio installer, which resumes interrupted downloads. The Pinokio helper installs the latest Apple Silicon release into `~/Applications/Pinokio.app`; macOS first launch and permissions remain a user step.
+Core setup does not automatically download model weights. The audio and optional image download scripts place model files in Hugging Face's normal cache. Install Phosphene and its weights through Pinokio's UI. The Pinokio helper installs the latest Apple Silicon release into `~/Applications/Pinokio.app`; macOS first launch and permissions remain a user step.
 
 ## Included tools
 
@@ -28,9 +28,9 @@ The install scripts are safe to rerun. Core setup does not automatically downloa
 
 ## Models
 
-`scripts/download-models.sh` downloads these Hugging Face repos: FLUX.2 Klein 4B, AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz LM. It may need a Hugging Face login if a repo's access policy requires it. The AudioGen Medium model is non-commercial under its model license; the script does not grant new rights.
+`scripts/download-audio-models.sh` downloads AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz LM. `scripts/download-image-models.sh` separately downloads FLUX.2 Klein 4B for the MFLUX image client. Both may need a Hugging Face login if a repo's access policy requires it. The AudioGen Medium model is non-commercial under its model license; the script does not grant new rights.
 
-Phosphene's Pinokio install fetches its base LTX-2.5 Q4 engine and support assets (about 27.5 GB before first start, with about 10.7 GB of extras downloaded afterward). Q8, High, Hailuo H3, YuE2 music, and character-training assets are optional and are not automatically installed by this kit. Download them from Phosphene only if you need them. Check each model's included license terms before commercial use.
+In Pinokio, open Discover, find Phosphene, and choose Install. Its base LTX-2.5 Q4 engine and support assets require substantial disk space (about 27.5 GB before first start, with about 10.7 GB of extras downloaded afterward). Q8, High, Hailuo H3, YuE2 music, and character-training assets are optional. Download them from Phosphene only if you need them. Check each model's included license terms before commercial use.
 
 ## Launching services
 

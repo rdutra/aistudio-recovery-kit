@@ -7,7 +7,6 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "This downloads MFLUX, AudioGen, T5, and ACE-Step weights into the Hugging Face cache."
+echo "This downloads AudioGen, T5, and ACE-Step weights into the Hugging Face cache."
 echo "The files require several gigabytes of free disk space."
-uv run --no-project --with huggingface_hub python "$ROOT/scripts/download-hf-models.py"
-
+uv run --no-project --with huggingface_hub python "$ROOT/scripts/download-audio-models.py"

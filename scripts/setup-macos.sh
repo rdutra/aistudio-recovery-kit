@@ -56,5 +56,6 @@ done
 mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video"
 echo
 echo "Core tools installed. Sign in to Codex by running: codex"
-echo "Then run ./scripts/download-models.sh for Hugging Face models."
-echo "Install Phosphene with ./scripts/install-phosphene.sh after Pinokio is installed."
+echo "Then run ./scripts/download-audio-models.sh for audio models."
+echo "Run ./scripts/download-image-models.sh only if you need the separate FLUX.2 image model."
+echo "Install Phosphene from Pinokio's Discover screen after first-run setup."
