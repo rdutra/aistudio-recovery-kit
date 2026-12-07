@@ -226,15 +226,19 @@ def build_inputs(spec: dict, entries: list[dict], output_dir: Path) -> tuple[lis
 def requested_prompt(spec: dict, checks: list[str], inputs: list[dict], corrective: bool, retry_limit: int, correction_attempt: int = 0) -> str:
     requirements = json.dumps(spec.get("specification", {}), ensure_ascii=False, sort_keys=True)
     frame_note = "For videos, inspect only the supplied ordered timestamp samples and contact sheet. Never claim continuous playback inspection. Use timestamps in evidence." if any(i["role"] in {"ordered_video_contact_sheet", "timestamped_frame"} for i in inputs) else ""
+    labels = json.dumps([{"attachment":i+1,"role":v.get("role"),"label":v.get("label")} for i,v in enumerate(inputs)],ensure_ascii=False)
     return f'''You are performing semantic visual quality review of game art. This supplements deterministic technical QC and never replaces it. Evaluate only the provided images and written requirements. Be conservative: uncertain identity, anatomy, motion, or style is REVIEW_REQUIRED. Do not infer correctness from one matching image. Do not claim that you inspected continuous video playback. {frame_note}
 
-Reference images are labelled by role. Asset images are labelled separately. Compare identity, adult proportions, face, hair/accessories, clothing/graphics, view direction, perspective, action, pixel art, palette/shading, missing/deformed limbs, unexpected props, continuity, camera movement/morphing, and narrative compliance where relevant.
+Reference images are labelled by role. Asset images are labelled separately. Compare identity, adult proportions, face, hair/accessories, clothing/graphics, view direction, perspective, action, requested illustration style (not necessarily pixel art), palette/shading, missing/deformed limbs, unexpected props, continuity, camera movement/morphing, and narrative compliance where relevant.
+
+Attachment order (1-based; use roles to distinguish approved reference from candidate): {labels}
 
 Task type: {spec['task_type']}
 Asset: {spec['asset_id']}
 Reference maturity: {spec.get('reference_maturity', 'unspecified')}
 Written specification: {requirements}
 Checks to return individually: {json.dumps(checks)}
+Legacy check names containing pixel_art mean fidelity to the explicitly requested art direction. Do NOT prefer pixel art when the specification calls for flat illustration. For stills, secondary motion and phase compatibility are limited to visible evidence; unresolved playback stays REVIEW_REQUIRED.
 
 Return strict JSON matching the required output schema. Every check must include name, status (PASS/WARN/FAIL/REVIEW_REQUIRED), evidence (specific visible observations, with frame timestamps when applicable), confidence 0..1, detected_issues, severity (INFO/LOW/MEDIUM/HIGH/BLOCKER), recommended_action, corrective_generation_instructions. Do not treat model confidence as a guarantee. Any uncertainty is REVIEW_REQUIRED. Do not infer adult age or anatomy from simplified, featureless test art. Similar first and last stills alone do not establish a valid loop. Use REVIEW_REQUIRED for loop playback unless actual continuous playback was examined. Summary must clearly say sampled stills are not playback. corrective_prompt must be a concise generation instruction only when asked; otherwise null. Set provider and asset_id to the supplied values if those fields are available; do not invent measurements.
 
@@ -282,18 +286,18 @@ class CodexCLIProvider(Provider):
         exe = shutil.which("codex")
         with tempfile.TemporaryDirectory(prefix="aistudio-vision-") as td:
             out = Path(td) / "response.json"
-            cmd = [exe, "exec", "--ephemeral", "--sandbox", "read-only", "--model", model or DEFAULT_CODEX_MODEL, "--output-schema", str(schema_path), "--output-last-message", str(out), prompt]
+            cmd = [exe, "exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="medium"', "--json", "--model", model or DEFAULT_CODEX_MODEL, "--output-schema", str(schema_path), "--output-last-message", str(out), prompt]
             for image in images:
                 cmd.extend(["--image", str(image)])
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+                proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, cwd=td)
             except subprocess.TimeoutExpired as exc:
-                raise ValidationError(f"Codex provider timed out after {timeout}s") from exc
+                raise ValidationError(f"Codex provider timed out after {timeout}s; event tail: {str(exc.stdout or b'')[-2000:]}; stderr tail: {str(exc.stderr or b'')[-1000:]}") from exc
             if proc.returncode:
                 raise ValidationError(f"Codex CLI failed ({proc.returncode}): {(proc.stderr or proc.stdout)[-3000:]}")
             raw = out.read_text() if out.exists() else proc.stdout
             try:
-                return json.loads(raw), proc.stderr[-2000:]
+                return json.loads(raw), proc.stdout[-12000:] + "\nSTDERR:\n" + proc.stderr[-2000:]
             except json.JSONDecodeError as exc:
                 raise ValidationError(f"Codex did not return schema-conforming JSON: {exc}; output: {raw[-1000:]}") from exc
 
@@ -335,7 +339,7 @@ def provider_status(provider_name: str, model: str | None):
         available, note = providers[provider_name].available(model or DEFAULT_CODEX_MODEL)
     else:
         available, note = providers[provider_name].available()
-    return (provider_name, model or "account-default", note if available else note)
+    return (provider_name, (model or (DEFAULT_CODEX_MODEL if provider_name=="codex_cli" else "account-default")) if available else None, note)
 
 
 def validate_report(raw: dict, spec: dict, checks: list[str], provider_id: str, model: str, entries: list[dict], limitations: list[str], corrective: bool, retry_limit: int, provider_version: str | None = None, capability_check: str | None = None, correction_attempt: int = 0) -> dict:
@@ -354,7 +358,13 @@ def validate_report(raw: dict, spec: dict, checks: list[str], provider_id: str, 
         if confidence < 0.6 and status == "PASS":
             status = "REVIEW_REQUIRED"
         if name == "loop_playback_and_seam" and status == "PASS":
-            status = "REVIEW_REQUIRED"
+            if spec.get("specification", {}).get("loop_behavior") in ("one_shot", "non_looping"):
+                status = "PASS"
+                evidence = list(check.get("evidence", [])) if isinstance(check.get("evidence"), list) else []
+                evidence.append("Loop seam is not applicable to this explicitly non-looping transition.")
+                check = {**check, "evidence": evidence, "severity": "INFO", "recommended_action": "No loop seam requirement for this one-shot transition."}
+            else:
+                status = "REVIEW_REQUIRED"
         normalized.append({"name": name, "status": status, "evidence": check.get("evidence") if isinstance(check.get("evidence"), list) else [], "confidence": float(confidence), "detected_issues": check.get("detected_issues") if isinstance(check.get("detected_issues"), list) else [], "severity": check.get("severity") if check.get("severity") in {"INFO", "LOW", "MEDIUM", "HIGH", "BLOCKER"} else "MEDIUM", "recommended_action": str(check.get("recommended_action", "Review manually.")), "corrective_generation_instructions": str(check.get("corrective_generation_instructions", ""))})
     statuses = {c["status"] for c in normalized}
     outcome = "FAIL" if "FAIL" in statuses else "REVIEW_REQUIRED" if "REVIEW_REQUIRED" in statuses else "WARN" if "WARN" in statuses else "PASS"
@@ -371,12 +381,13 @@ def validate_report(raw: dict, spec: dict, checks: list[str], provider_id: str, 
 def run(spec_path: Path, output: Path, provider_name: str = "auto", model: str | None = None, timeout: int = 600, dry_run: bool = False, corrective: bool = False, retry_limit: int = 0, scheduler_wait: int = 3600, correction_attempt: int = 0) -> dict:
     if retry_limit < 0 or retry_limit > 3 or correction_attempt < 0 or correction_attempt > retry_limit:
         raise ValidationError("--correction-attempt must be between 0 and --max-corrective-retries (which is capped at 3)")
+    spec_path=spec_path.resolve(); output=output.resolve()
     spec = read_spec(spec_path)
     entries, _ = resolve_inputs(spec, spec_path)
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise ValidationError(f"output directory is not empty; refusing to overwrite: {output}")
     provider_name, provider_model, availability = provider_status(provider_name, model)
-    if provider_name == "none":
+    if provider_name == "none" or provider_model is None:
         raise ValidationError(f"No usable provider: {availability}")
     if provider_name == "ollama":
         provider = OllamaProvider(model or "")

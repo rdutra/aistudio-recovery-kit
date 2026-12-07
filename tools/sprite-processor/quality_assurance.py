@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from sprite_processor import ProcessingError, contact_sheet, extract_frames, gif_delays, matte, probe_video, sample_indices, sha256
+from sprite_processor import ProcessingError, contact_sheet, crop_source_frame, extract_frames, gif_delays, matte, probe_video, sample_indices, sha256
 
 
 DEFAULT_THRESHOLDS = {
@@ -484,6 +484,12 @@ def run_qa(asset_dir: Path, output_dir: Path | None = None, ffmpeg: str = "ffmpe
             timestamp_ok=all(0<=i<len(timestamps) and abs(timestamps[i]-float(animation["frames"][n]["timestamp_sec"]))<0.002 for n,i in enumerate(selected))
             add("source_frame_timestamps","PASS" if timestamp_ok else "FAIL",{"selected_indices":selected,"timestamp_count":len(timestamps),"strictly_increasing":all(b>a for a,b in zip(timestamps,timestamps[1:]))})
             expected_indices=sample_indices(timestamps,float(config["target_fps"]),config.get("keep_source_endpoints",True))
+            selection=manifest.get("loop_selection",{})
+            if selection.get("terminal_excluded"):
+                start,end=selection["selected_range"]
+                if not (0<=start<end<len(expected_indices)) or selection.get("terminal_source_index")!=expected_indices[end]:
+                    raise ProcessingError("Invalid loop selection provenance")
+                expected_indices=expected_indices[start:end]
             expected_count=qa_cfg.get("expected_frame_count",len(expected_indices))
             selected_ok=selected==expected_indices
             count_ok=count==int(expected_count)==len(expected_indices) and selected_ok
@@ -507,6 +513,7 @@ def run_qa(asset_dir: Path, output_dir: Path | None = None, ffmpeg: str = "ffmpe
                 for i in selected:
                     bgr=cv2.imread(str(decoded_source[i]),cv2.IMREAD_COLOR)
                     if bgr is None: continue
+                    bgr=crop_source_frame(bgr,config.get("source_crop"))
                     rgb=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB); _,a=matte(rgb,config)
                     if _source_edge_contact(a): edge_indices.append(i)
                 add("source_boundary_contact_and_possible_clipping","REVIEW_REQUIRED" if edge_indices else "PASS",{"source_frame_indices":edge_indices,"count":len(edge_indices)},detail="Boundary contact can indicate clipped feet/props; pixels alone cannot identify anatomy or determine whether crop is intentional.")
@@ -514,7 +521,8 @@ def run_qa(asset_dir: Path, output_dir: Path | None = None, ffmpeg: str = "ffmpe
                 preview_ids=sorted(set([selected[0],selected[len(selected)//2],selected[-1]])) if selected else []
                 src_ims=[]
                 for i in preview_ids:
-                    bgr=cv2.imread(str(decoded_source[i])); src_ims.append(Image.fromarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)).convert("RGBA"))
+                    bgr=crop_source_frame(cv2.imread(str(decoded_source[i])),config.get("source_crop"))
+                    src_ims.append(Image.fromarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)).convert("RGBA"))
                 if src_ims:
                     maxw=max(im.width for im in src_ims); maxh=max(im.height for im in src_ims)
                     src_ims=[im.resize((maxw,maxh),Image.Resampling.NEAREST) for im in src_ims]
@@ -557,6 +565,21 @@ def run_qa(asset_dir: Path, output_dir: Path | None = None, ffmpeg: str = "ffmpe
         handoff={"status":"REVIEW_REQUIRED","detail":"No previous approved endpoint supplied; state continuity cannot be checked."}
         add("animation_state_handoff","REVIEW_REQUIRED",handoff)
 
+    continuity = manifest.get("continuity")
+    if continuity:
+        raw_checks = []
+        for name, field in (("registered_first_raw.png", "raw_first_sha256"), ("registered_last_raw.png", "raw_last_sha256")):
+            path = asset_dir / "source" / name
+            if continuity.get(field):
+                try:
+                    raw_checks.append(hashlib.sha256(np.asarray(Image.open(path).convert("RGBA")).tobytes()).hexdigest() == continuity[field])
+                except (OSError, ValueError): raw_checks.append(False)
+        state = continuity.get("status")
+        if state == "SKIPPED" or (state == "APPLIED" and (len(raw_checks)!=2 or not all(raw_checks))):
+            status = "FAIL"
+        else: status = "REVIEW_REQUIRED"
+        add("endpoint_reconciliation_review",status,{**continuity,"raw_diagnostic_hashes_verified":raw_checks},detail="Review the unmodified registered endpoints, exact locked start, first motion step and loop seam; deterministic pixel reconciliation is not artistic approval.")
+
     # GIF is decoded and compared against each RGB sprite frame composited on exact green.
     gif_results={"frame_count":0,"duration_ms":[],"different_pixels":[]}
     try:
@@ -567,7 +590,7 @@ def run_qa(asset_dir: Path, output_dir: Path | None = None, ffmpeg: str = "ffmpe
                 if i<count:
                     expected=Image.new("RGB",cell,(0,255,0)); f=Image.fromarray(frames[i]); expected.paste(f.convert("RGB"),(0,0),f.getchannel("A"))
                     gif_results["different_pixels"].append(int(np.any(rgb!=np.asarray(expected),axis=2).sum()))
-        timing_expected=gif_delays([float(f.get("duration_sec",0)) for f in animation.get("frames",[])])
+        timing_expected=gif_delays([float(f.get("playback_duration_sec",f.get("duration_sec",0))) for f in animation.get("frames",[])])
         timing_delta=[abs(a-b) for a,b in zip(gif_results["duration_ms"],timing_expected)]
         gif_ok=gif_results["frame_count"]==count and len(timing_delta)==count and max(timing_delta,default=0)<=thresholds["gif_duration_tolerance_ms"] and not any(gif_results["different_pixels"])
         add("gif_timing_and_decoded_pixels","PASS" if gif_ok else "FAIL",{**gif_results,"expected_duration_ms":timing_expected,"max_duration_error_ms":max(timing_delta,default=None)},thresholds["gif_duration_tolerance_ms"])

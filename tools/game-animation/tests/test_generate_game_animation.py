@@ -43,6 +43,21 @@ def idle_status():
 
 
 class PreparationTests(unittest.TestCase):
+    def test_chained_processing_defaults_and_opt_out(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); _,spec,start=write_fixture(root)
+            config=ga._processor_config(spec,root/"video.mp4",root/"config.json",root)
+            self.assertNotIn("continuity",config)
+            spec["previous_endpoint"]=str(start)
+            config=ga._processor_config(spec,root/"video.mp4",root/"config.json",root)
+            self.assertEqual(config["continuity"],{"auto_register":True,"lock_endpoint":True,"blend_frames":6})
+            self.assertTrue(config["detect_letterbox"])
+            self.assertEqual(config["qa"]["handoff"]["allowed_different_pixels"],0)
+            spec["output_requirements"]["continuity"]={"lock_endpoint":False}
+            config=ga._processor_config(spec,root/"video.mp4",root/"config.json",root)
+            self.assertFalse(config["continuity"]["lock_endpoint"])
+            self.assertTrue(config["continuity"]["auto_register"])
+
     def test_integer_upscale_and_green_padding_preserve_source_pixels(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); spec_path,spec,start=write_fixture(root,padding={"left":32,"right":0,"top":0,"bottom":32},factor=2)
@@ -137,7 +152,7 @@ class OrchestrationTests(unittest.TestCase):
             self.assertTrue((Path(result["output_revision"])/"source"/"start-prepared.png").is_file())
             manifest=json.loads((Path(result["output_revision"])/"generation-manifest.json").read_text())
             self.assertEqual(manifest["video_sha256"],ga._sha(Path(result["video"])))
-            self.assertEqual(manifest["requested_i2v_dimensions_px"],[128,128])
+            self.assertEqual(manifest["requested_dimensions_px"],[128,128])
             self.assertEqual(manifest["returned_video_dimensions_px"],[128,128])
             self.assertEqual(options["env"]["PHOSPHENE_OUTPUT_DIR"],str(Path(result["output_revision"])/"source"/"generated-video"))
 

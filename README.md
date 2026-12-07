@@ -21,11 +21,13 @@ Core setup does not automatically download model weights. The audio and optional
 - **dmux** 5.11.1 and tmux; `.dmux-hooks/` contains dmux hook documentation and examples. There are no active custom lifecycle hooks in this kit.
 - **Codex CLI**, installed through npm; sign-in and app/plugin connections are completed in Codex after setup.
 - **MFLUX** image client, pinned to 0.24.0.
+- **Phosphene FLUX 3 Klein** local image generation through the Pinokio panel API. The game-art skill uses the Q4 preset on this 24 GB Mac; MFLUX remains available as a separate fallback.
 - **ACE-Step 1.5** and our API client. The upstream source is cloned at the commit recorded in `versions.lock`.
 - **MLX AudioGen** SFX client, plus its Python requirements.
 - **Phosphene** video client; Pinokio manages the Phosphene engine, Python environment, and LTX model files.
 - **Sprite processor and technical QA** under `tools/sprite-processor/` for deterministic, timestamp-aware video-to-sprite exports, read-only animation validation, and visual diagnostics. FFmpeg/FFprobe are installed by setup; Python dependencies use an isolated virtual environment.
 - **Character animation generator** skill at `skills/generate-game-animation/` and orchestrator at `tools/game-animation/`. It prepares approved starting images, schedules Phosphene I2V using the shared GPU lock, and runs sprite processing/QC without publishing to a game repository.
+- **Deterministic 2D cutout animation** under `tools/rig-animation/`: CPU-only layered artwork, skeletal keyframes, loop/foot-contact and exact endpoint checks, sprite atlases and review previews. Secondary for mechanical or explicitly modular motion. The Third Interface uses Phosphene H3 full-frame illustrated sprites as its primary character animation backend.
 - **Semantic visual validator** skill at `skills/validate-game-assets/` and provider framework at `tools/vision-validator/`. It defaults to Terra through authenticated Codex CLI, compares references to still images or timestamped video samples, and records conservative structured results. It remains separate from deterministic technical QC.
 - **Shared GPU scheduler** and generation skills for game art, music, SFX, cinematics, and character animation.
 
@@ -52,6 +54,7 @@ tools/ace-step-client/.venv/bin/python -m unittest discover -s tools/ace-step-cl
 tools/phosphene-client/.venv/bin/python -m unittest discover -s tools/phosphene-client/tests
 tools/mlx-audiocraft/.venv/bin/python -m unittest discover -s tools/mlx-audiocraft/tests
 tools/sprite-processor/.venv/bin/python -m unittest discover -s tools/sprite-processor/tests
+tools/sprite-processor/.venv/bin/python -m unittest discover -s tools/rig-animation/tests
 ```
 
 The scripts do not run these checks automatically.

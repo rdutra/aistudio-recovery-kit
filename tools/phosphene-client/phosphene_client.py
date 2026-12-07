@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Safe local client for Phosphene's asynchronous LTX video API."""
+"""Safe local client for Phosphene's asynchronous video API (LTX and H3)."""
 from __future__ import annotations
 import argparse, json, os, re, shutil, signal, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
@@ -31,14 +31,39 @@ class PhospheneClient:
         status=self.status()
         if status.get('current') or status.get('queue') or status.get('gpu',{}).get('busy'):
             raise ClientError('Phosphene reports an active render, queued job, or GPU holder; refusing to submit.')
-        tier=status.get('tier',{}); maxdim=tier.get(args.mode+'_max_dim', 0)
-        if not maxdim or max(args.width,args.height)>maxdim: raise ClientError(f"Installed tier does not support {args.mode} at these dimensions (max side {maxdim}).")
-        if args.width%32 or args.height%32: raise ClientError('Width and height must be divisible by 32.')
-        if args.frames%8!=1: raise ClientError('Frame count must satisfy frames % 8 == 1.')
-        if args.mode=='i2v' and (not args.image or not Path(args.image).is_file()): raise ClientError('Image-to-video requires an existing input image.')
-        if args.mode=='t2v' and args.image: raise ClientError('--image is only valid for i2v.')
-        payload={'mode':args.mode,'engine':'ltx','prompt':args.prompt,'width':str(args.width),'height':str(args.height),'frames':str(args.frames),'frame_rate':'24','quality':args.quality,'seed':str(args.seed if args.seed is not None else -1),'enhance':'false','temporal_mode':'native','label':args.output_name}
-        if args.mode=='i2v': payload['image']=str(Path(args.image).expanduser().resolve())
+        if args.engine=='h3':
+            h3=status.get('h3') or {}
+            if not (h3.get('available') and h3.get('installed')):
+                raise ClientError('Hailuo H3 is not available and installed according to live Phosphene status.')
+            if args.mode!='keyframe' or not h3.get('keyframes') or 'keyframe' not in (h3.get('modes') or []):
+                raise ClientError('Live H3 runner does not advertise keyframe support.')
+            if not args.start_image or not Path(args.start_image).is_file(): raise ClientError('H3 keyframe mode requires an existing --start-image.')
+            if not args.end_image or not Path(args.end_image).is_file(): raise ClientError('H3 keyframe mode requires an existing --end-image.')
+            quality=args.h3_quality; length=args.h3_length
+            preset=next((t for t in h3.get('tiers',[]) if t.get('quality')==quality and t.get('length')==length),None)
+            if not preset: raise ClientError(f'Live H3 does not advertise the {quality}/{length} preset.')
+            if not preset.get('available'): raise ClientError(f"Live H3 preset {preset.get('key')} is unavailable: {preset.get('unavailable_reason') or 'not available'}")
+            # H3 cell geometry/frame count are set by its live preset; caller values
+            # are checked to catch stale plans, then the server receives both fields.
+            for key in ('width','height','frames'):
+                if int(getattr(args,key))!=int(preset[key]):
+                    raise ClientError(f"Requested H3 {key}={getattr(args,key)} disagrees with live {preset.get('key')} preset ({preset[key]}).")
+            payload={'mode':'keyframe','engine':'h3','prompt':args.prompt,
+                     'width':str(preset['width']),'height':str(preset['height']),'frames':str(preset['frames']),
+                     'frame_rate':'24','h3_quality':quality,'h3_length':length,
+                     'seed':str(args.seed if args.seed is not None else -1),'enhance':'false',
+                     'start_image':str(Path(args.start_image).expanduser().resolve()),
+                     'end_image':str(Path(args.end_image).expanduser().resolve()),'label':args.output_name}
+        else:
+            if args.mode=='keyframe': raise ClientError('Phosphene keyframe mode here requires --engine h3.')
+            tier=status.get('tier',{}); maxdim=tier.get(args.mode+'_max_dim', 0)
+            if not maxdim or max(args.width,args.height)>maxdim: raise ClientError(f"Installed tier does not support {args.mode} at these dimensions (max side {maxdim}).")
+            if args.width%32 or args.height%32: raise ClientError('Width and height must be divisible by 32.')
+            if args.frames%8!=1: raise ClientError('Frame count must satisfy frames % 8 == 1.')
+            if args.mode=='i2v' and (not args.image or not Path(args.image).is_file()): raise ClientError('Image-to-video requires an existing input image.')
+            if args.mode=='t2v' and args.image: raise ClientError('--image is only valid for i2v.')
+            payload={'mode':args.mode,'engine':'ltx','prompt':args.prompt,'width':str(args.width),'height':str(args.height),'frames':str(args.frames),'frame_rate':'24','quality':args.quality,'seed':str(args.seed if args.seed is not None else -1),'enhance':'false','temporal_mode':'native','label':args.output_name}
+            if args.mode=='i2v': payload['image']=str(Path(args.image).expanduser().resolve())
         known={j.get('id') for j in (status.get('queue') or [])}
         if status.get('current'): known.add(status['current'].get('id'))
         try: result=self.json('/queue/add',payload)
@@ -132,7 +157,7 @@ def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
         if not server_path: raise ClientError('Completed job did not report output_path.')
         client.download(server_path,video)
         probe=validate(video,ffprobe)
-        metadata={'job_id':job_id,'engine':'LTX-2.5 via Phosphene','mode':args.mode,'prompt':args.prompt,'quality':args.quality,'width':args.width,'height':args.height,'frames':args.frames,'frame_rate':24,'seed':args.seed if args.seed is not None else -1,'input_image':str(Path(args.image).expanduser().resolve()) if args.image else None,'server_output_path':server_path,'render_elapsed_sec':job.get('elapsed_sec'),'client_elapsed_sec':round(time.monotonic()-started,2),'completed_at':datetime.now(timezone.utc).isoformat(),'ffprobe':probe}
+        metadata={'job_id':job_id,'engine':'Hailuo H3' if args.engine=='h3' else 'LTX-2.5','provider':'Phosphene','mode':args.mode,'prompt':args.prompt,'quality':args.h3_quality if args.engine=='h3' else args.quality,'length':args.h3_length if args.engine=='h3' else None,'width':args.width,'height':args.height,'frames':args.frames,'frame_rate':24,'seed':args.seed if args.seed is not None else -1,'input_image':str(Path(args.image).expanduser().resolve()) if args.image else None,'start_image':str(Path(args.start_image).expanduser().resolve()) if args.start_image else None,'end_image':str(Path(args.end_image).expanduser().resolve()) if args.end_image else None,'server_output_path':server_path,'render_elapsed_sec':job.get('elapsed_sec'),'client_elapsed_sec':round(time.monotonic()-started,2),'completed_at':datetime.now(timezone.utc).isoformat(),'ffprobe':probe}
         with sidecar.open('x') as f: json.dump(metadata,f,indent=2)
         return video,sidecar,metadata
     except Exception:
@@ -144,15 +169,26 @@ def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
         for sig,h in old.items(): signal.signal(sig,h)
 
 def parser():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--mode',choices=['t2v','i2v'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--dry-run',action='store_true'); return p
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--engine',choices=['ltx','h3'],default='ltx'); p.add_argument('--mode',choices=['t2v','i2v','keyframe'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--h3-quality',choices=['ultra_draft','fast_draft','draft','standard','high','best','fast_hd'],default='draft'); p.add_argument('--h3-length',choices=['3s','5s','10s','10s_dense','15s'],default='3s'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--start-image'); p.add_argument('--end-image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--dry-run',action='store_true'); return p
 
 def main(argv=None):
     args=parser().parse_args(argv)
+    if args.engine=='h3' and args.mode=='keyframe':
+        # Resolve H3's dimensions and frame count exclusively from live status.
+        try:
+            status=PhospheneClient(timeout=5).status(); h3=status.get('h3') or {}
+            tier=next((t for t in h3.get('tiers',[]) if t.get('quality')==args.h3_quality and t.get('length')==args.h3_length and t.get('available')),None)
+            if tier:
+                args.width,args.height,args.frames=int(tier['width']),int(tier['height']),int(tier['frames'])
+            elif not args.dry_run:
+                raise ClientError(f"Live H3 preset {args.h3_quality}/{args.h3_length} is unavailable.")
+        except ClientError:
+            if not args.dry_run: raise
     if args.frames is None:
         if args.duration is None: args.frames=121
         else: args.frames=max(9,round(args.duration*24/8)*8+1)
     if args.dry_run:
-        print(json.dumps({'mode':args.mode,'frames':args.frames,'output_dir':str(OUTPUT_DIR),'scheduler':'~/AIStudio/tools/gpu-job-scheduler/gpu_job_scheduler.py'})); return 0
+        print(json.dumps({'engine':args.engine,'mode':args.mode,'frames':args.frames,'width':args.width,'height':args.height,'h3_quality':args.h3_quality if args.engine=='h3' else None,'h3_length':args.h3_length if args.engine=='h3' else None,'output_dir':str(OUTPUT_DIR),'scheduler':'~/AIStudio/tools/gpu-job-scheduler/gpu_job_scheduler.py'})); return 0
     try:
         video,meta,data=generate(args); print(f"video={video}\nmetadata={meta}\nrender_elapsed_sec={data['render_elapsed_sec']}\nclient_elapsed_sec={data['client_elapsed_sec']}"); return 0
     except ClientError as e: print(f'phosphene-client: {e}',file=sys.stderr); return 2

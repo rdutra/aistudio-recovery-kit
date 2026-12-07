@@ -57,3 +57,12 @@ tools/sprite-processor/.venv/bin/python -m unittest discover -s tools/vision-val
 ```
 
 Mocked provider tests cover report normalization, conservative review outcomes, collision safety, dry-run, and ordered timestamp extraction from the real designated synthetic fixture video. The Terra benchmark was a manual account-backed evaluation and is recorded above.
+
+
+## Illustrated project context
+
+`project_context.py` verifies a versioned art profile and attaches relevant reference art, palette swatches and exact RGB values, style/motion/transition rules. `review_animation_revision.py` prepares or runs an independent Terra review of completed generations, corrected sprites or pose candidates. Use `--profile` and `--output`; `--prepare-only` performs no cloud inference. The autonomous generator accepts the explicit `AISTUDIO_ART_PROFILE` environment variable. Each report is advisory, not production approval. Existing legacy check identifiers containing pixel_art refer to the specified art direction, not a mandatory pixel-art aesthetic. The provider receives labeled ordered still evidence, not continuous playback.
+
+### Noninteractive Codex invocation
+
+Desktop Commander can provide a non-TTY stdin socket that remains open. Codex reads piped input to EOF even with a positional prompt. Always launch with subprocess.DEVNULL stdin; use read-only sandbox, explicit Medium effort, ignored user config and JSONL events. Keep provider diagnostics for failures. A Dec 6 process sample confirmed the old child blocked inside Stdin::read_to_end; no inference latency should be inferred from that timeout.

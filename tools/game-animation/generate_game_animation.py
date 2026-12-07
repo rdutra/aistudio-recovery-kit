@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a character start image, schedule Phosphene I2V, then process and QC the result."""
+"""Prepare character keyframes, schedule Phosphene, then process and technically QC the result."""
 from __future__ import annotations
 
 import argparse
@@ -100,6 +100,20 @@ def validate_spec(spec: dict) -> None:
     if any(not isinstance(padding.get(side, 0), int) or padding.get(side, 0) < 0 for side in ("top", "right", "bottom", "left")):
         raise AnimationError("preparation.padding_px values must be non-negative integers")
     generation = spec["generation"]
+    engine = generation.get("engine", "ltx")
+    if engine not in ("ltx", "h3"):
+        raise AnimationError("generation.engine must be ltx or h3")
+    if engine == "h3":
+        if generation.get("mode", "keyframe") != "keyframe":
+            raise AnimationError("This orchestrator currently supports H3 in keyframe mode only")
+        if not spec.get("end_image"):
+            raise AnimationError("H3 keyframe mode requires end_image")
+        if generation.get("h3_quality", "draft") not in ("ultra_draft", "fast_draft", "draft", "standard", "high", "best", "fast_hd"):
+            raise AnimationError("generation.h3_quality is not a supported Phosphene H3 quality")
+        if generation.get("h3_length", "3s") not in ("3s", "5s", "10s", "10s_dense", "15s"):
+            raise AnimationError("generation.h3_length is not a supported Phosphene H3 length")
+    elif generation.get("mode", "i2v") != "i2v":
+        raise AnimationError("The LTX path in this orchestrator supports generation.mode=i2v only")
     quality = generation.get("quality", "balanced")
     if quality not in ("quick", "balanced", "standard", "high"):
         raise AnimationError("generation.quality must be quick, balanced, standard, or high")
@@ -111,6 +125,25 @@ def validate_spec(spec: dict) -> None:
         raise AnimationError("output_requirements.columns must be a positive integer")
     if float(out.get("target_fps", 0)) <= 0:
         raise AnimationError("output_requirements.target_fps must be positive")
+    source_crop=out.get("source_crop")
+    if source_crop is not None and (not isinstance(source_crop,dict)
+            or any(not isinstance(source_crop.get(k),int) for k in ("x","y","width","height"))
+            or source_crop["x"]<0 or source_crop["y"]<0
+            or source_crop["width"]<1 or source_crop["height"]<1):
+        raise AnimationError("output_requirements.source_crop must have non-negative integer x/y and positive integer width/height")
+    if "detect_letterbox" in out and not isinstance(out["detect_letterbox"],bool):
+        raise AnimationError("output_requirements.detect_letterbox must be a boolean")
+    if "auto_fit_scale" in out and not isinstance(out["auto_fit_scale"],bool):
+        raise AnimationError("output_requirements.auto_fit_scale must be a boolean")
+    if out.get("detect_letterbox") and source_crop is not None:
+        raise AnimationError("Set either output_requirements.source_crop or detect_letterbox=true")
+    continuity = out.get("continuity", {})
+    if not isinstance(continuity, dict) or set(continuity) - {"auto_register", "lock_endpoint", "blend_frames"}:
+        raise AnimationError("Invalid continuity configuration")
+    if any(not isinstance(continuity.get(k, False), bool) for k in ("auto_register", "lock_endpoint")) or type(continuity.get("blend_frames", 6)) is not int or not 1 <= continuity.get("blend_frames", 6) <= 24:
+        raise AnimationError("Continuity switches must be boolean and blend_frames must be 1..24")
+    if continuity and not spec.get("previous_endpoint"):
+        raise AnimationError("Continuity requires previous_endpoint")
     palette = spec["palette"]
     if not isinstance(palette, dict) or not palette.get("path"):
         raise AnimationError("palette.path is required")
@@ -185,11 +218,138 @@ def prepare_start_image(spec: dict, base: Path) -> tuple[Image.Image, dict]:
                       "placement_px": [left, top], "transparent_source_pixels_composited_to_green": transparent}
 
 
+def prepare_keyframe_images(spec: dict, base: Path, size: tuple[int, int]) -> tuple[Image.Image, Image.Image, dict, dict]:
+    """Prepare start/end conditions on one green canvas, matching the start's native subject scale."""
+    sys.path.insert(0, str(SPRITE_DIR))
+    from sprite_processor import matte
+
+    start_path = _resolve(base, spec.get("previous_endpoint") or spec["starting_image"])
+    if spec.get("previous_endpoint"):
+        declared = _resolve(base, spec["starting_image"])
+        if not declared.is_file() or _sha(declared) != _sha(start_path):
+            raise AnimationError("For a chained animation, starting_image must be the exact previous_endpoint file or a byte-identical copy")
+    end_path = _resolve(base, spec["end_image"])
+    for label, path in (("Starting", start_path), ("Ending", end_path)):
+        if not path.is_file() or path.stat().st_size == 0:
+            raise AnimationError(f"{label} keyframe image is missing or empty: {path}")
+
+    width, height = size
+    # Registered cell inputs share one coordinate system. Never normalize the
+    # end by its silhouette height: sitting and standing intentionally differ.
+    cell=tuple(spec["output_requirements"]["frame_size"])
+    with Image.open(start_path) as si, Image.open(end_path) as ei:
+        registered=si.size==ei.size==cell and si.mode=="RGBA" and ei.mode=="RGBA"
+        if registered:
+            sa=si.getchannel("A"); ea=ei.getchannel("A")
+            for alpha in (sa,ea):
+                if not set(alpha.getdata())<={0,255}:raise AnimationError("Registered keyframes require binary alpha")
+            sb,eb=sa.getbbox(),ea.getbbox()
+            if not sb or not eb:raise AnimationError("Registered keyframes cannot be empty")
+            union=(min(sb[0],eb[0]),min(sb[1],eb[1]),max(sb[2],eb[2]),max(sb[3],eb[3]))
+            uw,uh=union[2]-union[0],union[3]-union[1]
+            if uw>width-32 or uh>height-32:
+                raise AnimationError("Registered keyframe union cannot fit native scale; select a larger H3 preset")
+            left=(width-uw)//2;top=height-16-uh
+            delta=[left-union[0],top-union[1]]
+            anchor=spec["output_requirements"]["anchor"].get("px")
+            if anchor is None:raise AnimationError("Registered keyframes require explicit common cell anchor")
+            prepared_anchor=[anchor[0]+delta[0],anchor[1]+delta[1]]
+            if not (0<=prepared_anchor[0]<width and 0<=prepared_anchor[1]<height):raise AnimationError("Registered anchor outside H3 canvas")
+            results=[]
+            for image,path in ((si,start_path),(ei,end_path)):
+                cut=image.crop(union);canvas=Image.new("RGB",size,GREEN);canvas.paste(cut.convert("RGB"),(left,top),cut.getchannel("A"))
+                meta={"source_path":str(path),"source_sha256":_sha(path),"prepared_size_px":list(size),"prepared_pixel_sha256":_pixel_sha(canvas),"source_size_px":list(cell),"shared_union_crop_xyxy":list(union),"shared_cell_to_prepared_offset_px":delta,"prepared_anchor_px":prepared_anchor,"subject_scale":1.0,"anchor":"registered cell","interpolation":"none"}
+                results.append((canvas,meta))
+            return results[0][0],results[1][0],results[0][1],results[1][1]
+    # Keep full character/prop cutouts, preserving the start's pixel scale and
+    # using a common lower-center seat/ground registration for both conditions.
+    start_canvas = Image.new("RGB", size, GREEN)
+    try:
+        with Image.open(start_path) as im:
+            im.verify()
+        with Image.open(start_path) as im:
+            rgba = im.convert("RGBA")
+    except (OSError, ValueError) as exc:
+        raise AnimationError(f"Starting keyframe image is corrupted or unsupported: {exc}") from exc
+    if rgba.width > width or rgba.height > height:
+        raise AnimationError(f"Start image {rgba.size} exceeds live H3 canvas {size}; refusing to shrink the approved starting pose")
+    if rgba.getchannel("A").getextrema() not in ((0, 0), (255, 255), (0, 255)):
+        raise AnimationError("Starting keyframe alpha must be binary; refusing to alter partial-alpha endpoint pixels")
+    start_rgb = Image.new("RGB", rgba.size, GREEN)
+    if rgba.getchannel("A").getextrema() != (255, 255):
+        start_rgb.paste(rgba.convert("RGB"), (0, 0), rgba.getchannel("A"))
+    else:
+        start_rgb = rgba.convert("RGB")
+    left = (width - rgba.width) // 2
+    bottom = height - 32
+    top = bottom - rgba.height
+    if top < 0:
+        raise AnimationError("Live H3 canvas has insufficient vertical room for the exact starting image and registration margin")
+    start_canvas.paste(start_rgb, (left, top))
+
+    try:
+        with Image.open(end_path) as im:
+            im.verify()
+        with Image.open(end_path) as im:
+            end_rgba = im.convert("RGBA")
+            end_rgb = end_rgba.convert("RGB")
+    except (OSError, ValueError) as exc:
+        raise AnimationError(f"Ending keyframe image is corrupted or unsupported: {exc}") from exc
+    matte_cfg = {"chroma_rgb": [0, 255, 0], "matte": {
+        "min_green": 135, "green_excess": 45, "exact_color_distance": 12,
+        "min_component_area": 4, "thin_feature_span": 8, "spill_excess": 30, "spill_limit": 12}}
+    if end_rgba.getchannel("A").getextrema() != (255, 255):
+        if end_rgba.getchannel("A").getextrema() not in ((0, 0), (0, 255)):
+            raise AnimationError("Ending keyframe alpha must be binary; use an opaque image or hard alpha")
+        end_array = __import__("numpy").asarray(end_rgb).copy()
+        alpha = __import__("numpy").asarray(end_rgba.getchannel("A"), dtype="uint8")
+    else:
+        end_array, alpha = matte(__import__("numpy").asarray(end_rgb), matte_cfg)
+    ys, xs = __import__("numpy").where(alpha > 0)
+    if not len(xs):
+        raise AnimationError("End image chroma key found no foreground; refusing to synthesize an endpoint")
+    bbox = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    rgb_crop = Image.fromarray(end_array).crop(bbox)
+    alpha_crop = Image.fromarray(alpha).crop(bbox)
+    source_subject_size = rgb_crop.size
+    if start_path != end_path and _sha(start_path)!=_sha(end_path):
+        raise AnimationError("Different H3 endpoint poses must use shared registered RGBA sprite cells; do not resize pose silhouettes independently")
+    subject_height = rgba.height  # Legacy identical tight-crop endpoint only.
+    subject_width = max(1, round(rgb_crop.width * subject_height / rgb_crop.height))
+    if subject_width > width or subject_height > height - 32:
+        raise AnimationError("End image cannot fit the live H3 canvas at the starting image's fixed subject scale")
+    resample = Image.Resampling.LANCZOS
+    rgb_crop = rgb_crop.resize((subject_width, subject_height), resample)
+    alpha_crop = alpha_crop.resize((subject_width, subject_height), Image.Resampling.NEAREST)
+    end_canvas = Image.new("RGB", size, GREEN)
+    end_left = (width - subject_width) // 2
+    end_top = bottom - subject_height
+    end_canvas.paste(rgb_crop, (end_left, end_top), alpha_crop)
+    # Ensure keyed pixels and every unused canvas pixel are the exact key color.
+    end_mask = alpha_crop.point(lambda value: 255 if value >= 128 else 0)
+    end_canvas.paste(GREEN, (end_left, end_top, end_left + subject_width, end_top + subject_height))
+    end_canvas.paste(rgb_crop, (end_left, end_top), end_mask)
+    start_meta = {"source_path": str(start_path), "source_sha256": _sha(start_path), "prepared_size_px": list(size),
+                  "prepared_pixel_sha256": _pixel_sha(start_canvas), "subject_size_px": list(rgba.size),
+                  "subject_offset_px": [left, top], "subject_scale": 1.0, "anchor": "bottom center"}
+    end_meta = {"source_path": str(end_path), "source_sha256": _sha(end_path), "source_size_px": list(end_rgb.size),
+                "source_foreground_bbox_xyxy": list(bbox), "source_foreground_size_px": list(source_subject_size),
+                "prepared_size_px": list(size), "prepared_pixel_sha256": _pixel_sha(end_canvas),
+                "prepared_subject_size_px": [subject_width, subject_height], "prepared_subject_offset_px": [end_left, end_top],
+                "uniform_subject_scale_to_start_px": subject_height / source_subject_size[1],
+                "matte_parameters": matte_cfg["matte"], "interpolation": "lanczos foreground / nearest binary matte",
+                "anchor": "bottom center"}
+    if _sha(start_path)==_sha(end_path):
+        end_canvas=start_canvas.copy()
+        end_meta={**start_meta,"source_path":str(end_path),"source_sha256":_sha(end_path),"identical_conditioning_canvas":True}
+    return start_canvas, end_canvas, start_meta, end_meta
+
+
 def build_prompt(spec: dict) -> str:
     camera = spec["camera"]
     direction = spec.get("movement_mode", "in_place")
     action_lines = {
-        "idle": "Perform a subtle living idle: breathing, small posture settling, and restrained secondary motion.",
+        "idle": "Hold a quiet listening pose and animate only the movement specified in the motion details.",
         "walking": "Perform a complete natural walking cycle with alternating steps, weight transfer, and coordinated arm swing.",
         "running": "Perform a complete running cycle with clear stride phases, weight transfer, and coordinated arm swing.",
         "seated_typing": "Remain seated and type with small alternating hand and forearm movements; keep chair and lower body still unless specified.",
@@ -208,6 +368,8 @@ def build_prompt(spec: dict) -> str:
         "Camera is completely locked: no pan, tilt, zoom, roll, reframing, cuts, or perspective change.",
         action_lines[spec["action"]],
     ]
+    if spec["generation"].get("engine", "ltx") == "h3":
+        lines.append("Use the supplied first image as the exact opening pose and composition, and the supplied last image as the exact intended final pose and composition. Animate only a coherent, natural transition between those two visible states.")
     if spec["action"] in ("walking", "running") and direction != "travel":
         lines.append("Animate the gait in place; keep the character's root position and camera framing fixed while feet cycle naturally.")
     if direction == "travel":
@@ -219,7 +381,7 @@ def build_prompt(spec: dict) -> str:
         "Preserve the character's anatomy, identity, face, hairstyle, glasses, clothing, colors, silhouette, and source scale from the starting image and named character references.",
         "Keep limb count and anatomy coherent. Do not crop, hide, invent, morph, or reconstruct body parts or props; leave enough clearance around the full character.",
         f"Use a uniform pure chroma-green background RGB #00FF00. No shadows, gradients, reflections, green spill, floor line, or other background content.",
-        "Maintain pixel-art cluster character and color treatment from the supplied image; do not add photorealistic texture or flickering detail.",
+        "Maintain the exact illustration style and color treatment of the supplied artwork; do not introduce pixelation, photorealistic texture, or flickering detail.",
     ])
     if spec["loop_behavior"] == "loop":
         lines.append("This is intended as a loop: begin and end at a compatible motion phase with continuous pose and velocity. Do not insert a held duplicate at the seam.")
@@ -252,10 +414,15 @@ def live_capabilities(status_provider: Callable[[], dict] | None = None) -> dict
         return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
     tier = raw.get("tier") or {}
     active = bool(raw.get("current") or raw.get("queue") or (raw.get("gpu") or {}).get("busy"))
+    h3 = raw.get("h3") or {}
     return {"available": True, "idle": not active, "running": raw.get("running"),
             "current_job": (raw.get("current") or {}).get("id"), "queue_count": len(raw.get("queue") or []),
             "gpu_busy": bool((raw.get("gpu") or {}).get("busy")),
             "tier": {k: tier.get(k) for k in ("key", "label", "i2v_max_dim", "allows_q8", "allows_keyframe", "allows_extend", "times")},
+            "h3": {"available": h3.get("available"), "installed": h3.get("installed"),
+                   "keyframes": h3.get("keyframes"), "modes": h3.get("modes", []),
+                   "tiers": [{k:t.get(k) for k in ("key","quality","length","width","height","frames","available","unavailable_reason")}
+                             for t in h3.get("tiers", [])]},
             "raw": raw}
 
 
@@ -264,6 +431,24 @@ def check_capability(caps: dict, spec: dict, prepared_size: tuple[int, int]) -> 
         raise AnimationError("Cannot inspect live Phosphene status; refusing GPU submission: " + caps.get("error", "unknown status error"))
     if not caps.get("idle"):
         raise AnimationError("Phosphene or the GPU is busy; refusing to submit or queue an animation")
+    if spec["generation"].get("engine", "ltx") == "h3":
+        h3 = caps.get("h3") or {}
+        if not (h3.get("available") and h3.get("installed")):
+            raise AnimationError("Live Phosphene status does not report Hailuo H3 installed and available")
+        if not h3.get("keyframes") or "keyframe" not in h3.get("modes", []):
+            raise AnimationError("Live H3 runner does not advertise keyframe mode")
+        generation = spec["generation"]
+        quality, length = generation.get("h3_quality", "draft"), generation.get("h3_length", "3s")
+        preset = next((p for p in h3.get("tiers", []) if p.get("quality") == quality and p.get("length") == length), None)
+        if not preset:
+            raise AnimationError(f"Live H3 status does not advertise {quality}/{length}")
+        if not preset.get("available"):
+            raise AnimationError(f"Live H3 preset {quality}/{length} is unavailable: {preset.get('unavailable_reason') or 'unavailable'}")
+        if tuple(prepared_size) != (preset.get("width"), preset.get("height")):
+            raise AnimationError(f"Prepared keyframe canvas {prepared_size} must equal the live H3 preset {preset.get('width')}x{preset.get('height')}")
+        if not spec.get("end_image"):
+            raise AnimationError("H3 keyframe mode requires an end_image")
+        return
     tier = caps.get("tier") or {}
     max_dim = int(tier.get("i2v_max_dim") or 0)
     if max_dim <= 0:
@@ -284,16 +469,35 @@ def check_capability(caps: dict, spec: dict, prepared_size: tuple[int, int]) -> 
 
 
 def build_generation_command(spec: dict, prepared_image: Path, prepared_size: tuple[int,int],
-                             scheduler_wait_timeout: float) -> list[str]:
-    frames = frame_count_for_duration(float(spec["duration_seconds"]))
+                             scheduler_wait_timeout: float, prepared_end_image: Path | None = None,
+                             live_caps: dict | None = None) -> list[str]:
     client = PHOSPHENE_DIR / "phosphene_client.py"
-    command = [sys.executable, str(SCHEDULER), "--wait-timeout", str(scheduler_wait_timeout), "--",
-               sys.executable, str(client), "--mode", "i2v", "--image", str(prepared_image),
+    generation = spec["generation"]
+    if generation.get("engine", "ltx") == "h3":
+        if prepared_end_image is None:
+            raise AnimationError("H3 command requires a prepared end image")
+        preset = next((p for p in ((live_caps or {}).get("h3") or {}).get("tiers", [])
+                       if p.get("quality") == generation.get("h3_quality", "draft")
+                       and p.get("length") == generation.get("h3_length", "3s") and p.get("available")), None)
+        if preset is None:
+            raise AnimationError("No available live H3 preset to build a keyframe command")
+        frames = int(preset["frames"])
+        command = [sys.executable, str(SCHEDULER), "--wait-timeout", str(scheduler_wait_timeout), "--",
+                   sys.executable, str(client), "--engine", "h3", "--mode", "keyframe",
+                   "--start-image", str(prepared_image), "--end-image", str(prepared_end_image),
+                   "--h3-quality", generation.get("h3_quality", "draft"), "--h3-length", generation.get("h3_length", "3s"),
+                   "--prompt", build_prompt(spec), "--frames", str(frames), "--width", str(prepared_size[0]), "--height", str(prepared_size[1]),
+                   "--output-name", spec["id"], "--job-timeout", str(generation.get("job_timeout_seconds", 3600)),
+                   "--poll-interval", str(generation.get("poll_interval_seconds", 15))]
+    else:
+        frames = frame_count_for_duration(float(spec["duration_seconds"]))
+        command = [sys.executable, str(SCHEDULER), "--wait-timeout", str(scheduler_wait_timeout), "--",
+               sys.executable, str(client), "--engine", "ltx", "--mode", "i2v", "--image", str(prepared_image),
                "--prompt", build_prompt(spec), "--frames", str(frames), "--width", str(prepared_size[0]),
-               "--height", str(prepared_size[1]), "--quality", spec["generation"].get("quality", "balanced"),
+               "--height", str(prepared_size[1]), "--quality", generation.get("quality", "balanced"),
                "--output-name", spec["id"], "--job-timeout", str(spec["generation"].get("job_timeout_seconds", 3600)),
-               "--poll-interval", str(spec["generation"].get("poll_interval_seconds", 15))]
-    seed = spec["generation"].get("seed")
+               "--poll-interval", str(generation.get("poll_interval_seconds", 15))]
+    seed = generation.get("seed")
     if seed is not None:
         command += ["--seed", str(int(seed))]
     return command
@@ -340,6 +544,14 @@ def _processor_config(spec: dict, video: Path, config_path: Path, base: Path) ->
             "palette":{"path":str(palette_path),"version":spec["palette"].get("version"),"accents":spec["palette"].get("accents",[])},
             "chroma_rgb":[0,255,0],"matte":out.get("matte",{}),"anchor":out["anchor"],
             "prop_mode":prop_mode,"require_review":True,"qa":qa}
+    if out.get("loop_selection"): result["loop_selection"]=out["loop_selection"]
+    result["auto_fit_scale"] = out.get("auto_fit_scale", True)
+    if previous:
+        result["continuity"] = {"auto_register": True, "lock_endpoint": True, "blend_frames": 6, **out.get("continuity", {})}
+    if out.get("playback_fps") is not None:
+        result["playback_fps"] = float(out["playback_fps"])
+    if out.get("source_crop") is not None: result["source_crop"]=out["source_crop"]
+    if out.get("detect_letterbox", bool(previous and out.get("source_crop") is None)): result["detect_letterbox"]=True
     if out.get("scale") is not None: result["scale"]=float(out["scale"])
     return result
 
@@ -350,7 +562,25 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
             ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe",
             gpu_wait_timeout: float = 3600) -> dict:
     spec, base = load_spec(spec_path)
-    prepared, preparation = prepare_start_image(spec, base)
+    caps = live_capabilities(status_provider)
+    generation = spec["generation"]
+    is_h3 = generation.get("engine", "ltx") == "h3"
+    preset = None
+    end_prepared = end_preparation = None
+    if is_h3:
+        preset = next((p for p in (caps.get("h3") or {}).get("tiers", [])
+                       if p.get("quality") == generation.get("h3_quality", "draft")
+                       and p.get("length") == generation.get("h3_length", "3s")), None)
+        if preset:
+            prepared, end_prepared, preparation, end_preparation = prepare_keyframe_images(
+                spec, base, (int(preset["width"]), int(preset["height"])))
+        elif dry_run:
+            prepared = Image.new("RGB", (640, 384), GREEN)
+            preparation = {"source_path": spec.get("starting_image"), "prepared_size_px": list(prepared.size), "live_preset_missing": True}
+        else:
+            raise AnimationError("Live Phosphene status does not advertise the requested H3 keyframe preset")
+    else:
+        prepared, preparation = prepare_start_image(spec, base)
     palette_path=_resolve(base,spec["palette"]["path"])
     if not palette_path.is_file(): raise AnimationError(f"Approved palette not found: {palette_path}")
     sys.path.insert(0,str(SPRITE_DIR))
@@ -364,10 +594,8 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         if not path.is_file(): raise AnimationError(f"Character reference not found: {path}")
     if spec.get("previous_endpoint") and not _resolve(base,spec["previous_endpoint"]).is_file():
         raise AnimationError(f"Previous approved endpoint not found: {_resolve(base,spec['previous_endpoint'])}")
-    generation = spec["generation"]
     if gpu_wait_timeout < 0 or not math.isfinite(gpu_wait_timeout):
         raise AnimationError("gpu_wait_timeout must be finite and non-negative")
-    caps = live_capabilities(status_provider)
     preflight_error=None
     try: check_capability(caps, spec, prepared.size)
     except AnimationError as exc: preflight_error=str(exc)
@@ -378,17 +606,21 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
     if target.exists() and not dry_run:
         raise AnimationError(f"Output revision already exists; refusing to overwrite: {target}")
     prepared_path = target / "source" / "start-prepared.png"
+    end_prepared_path = target / "source" / "end-prepared.png" if is_h3 else None
     video_dir = target / "source" / "generated-video"
-    command = build_generation_command(spec, prepared_path, prepared.size, gpu_wait_timeout)
+    command = (build_generation_command(spec, prepared_path, prepared.size, gpu_wait_timeout, end_prepared_path, caps)
+               if not (is_h3 and end_prepared is None) else [])
+    frame_count = int(preset["frames"]) if is_h3 and preset else frame_count_for_duration(float(spec["duration_seconds"]))
+    selected_quality = generation.get("h3_quality", "draft") if is_h3 else generation.get("quality", "balanced")
     plan = {"dry_run": dry_run,"live_phosphene":{k:v for k,v in caps.items() if k!="raw"},
             "would_refuse_render":preflight_error is not None,"preflight_error":preflight_error,
-            "animation_spec":spec,"starting_image":preparation,"prepared_preview_size_px":list(prepared.size),
-            "prompt":build_prompt(spec),"generation":{"frame_count":frame_count_for_duration(float(spec["duration_seconds"])),"fps":24,
-                "actual_clip_duration_seconds":frame_count_for_duration(float(spec["duration_seconds"]))/24,
-                "quality":generation.get("quality","balanced"),"width":prepared.width,"height":prepared.height},
+            "animation_spec":spec,"starting_image":preparation,"ending_image":end_preparation,"prepared_preview_size_px":list(prepared.size),
+            "prompt":build_prompt(spec),"generation":{"engine":"h3" if is_h3 else "ltx","mode":"keyframe" if is_h3 else "i2v",
+                "frame_count":frame_count,"fps":24,"actual_clip_duration_seconds":frame_count/24,
+                "quality":selected_quality,"length":generation.get("h3_length") if is_h3 else None,"width":prepared.width,"height":prepared.height},
             "generation_command":command,"generation_environment":{"PHOSPHENE_OUTPUT_DIR":str(video_dir)},
-            "processing_stages":["validate/copy source image and references","prepare green canvas with integer nearest-neighbor upscale",
-                "query live tier and idle state","Phosphene I2V through shared GPU scheduler","FFprobe and source checksum",
+            "processing_stages":["validate/copy source image, end image and references","prepare start/end green canvases at one recorded registration",
+                "query live tier and idle state","Phosphene H3 keyframe through shared GPU scheduler" if is_h3 else "Phosphene I2V through shared GPU scheduler","FFprobe and source checksum",
                 "sprite processor export","technical QC and diagnostic pack"],"output_revision":str(target)}
     if dry_run:
         return plan
@@ -400,6 +632,12 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         shutil.copy2(spec_source,source_copy)
         prepared_path.parent.mkdir(parents=True,exist_ok=True)
         prepared.save(prepared_path,format="PNG",optimize=False)
+        if is_h3:
+            end_source = _resolve(base, spec["end_image"])
+            end_copy = source_dir / f"end-original{end_source.suffix.lower()}"
+            shutil.copy2(end_source, end_copy)
+            end_prepared_path.parent.mkdir(parents=True, exist_ok=True)
+            end_prepared.save(end_prepared_path, format="PNG", optimize=False)
         reference_records=_copy_reference_files(spec,base,source_dir/"references") if spec.get("character_references") or spec.get("previous_endpoint") else []
         original_spec_copy=source_dir/"animation-spec.json"
         shutil.copy2(Path(spec_path).expanduser().resolve(),original_spec_copy)
@@ -423,6 +661,13 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         client_details=json.loads(client_metadata.read_text())
         output_video_stream=next((stream for stream in client_details.get("ffprobe",{}).get("streams",[]) if stream.get("codec_type")=="video"),{})
         sprite_config=_processor_config(spec,video,source_dir/"sprite-config.json",base)
+        if is_h3 and preparation.get("prepared_anchor_px") is not None:
+            anchor=sprite_config["anchor"]
+            anchor.pop("source_px",None)
+            anchor["source_image_px"]=preparation["prepared_anchor_px"]
+            anchor["source_image_size_px"]=preparation["prepared_size_px"]
+            sprite_config["scale"]=1.0
+            sprite_config["auto_fit_scale"]=False
         sprite_config_path=source_dir/"sprite-config.json"
         sprite_config_path.write_text(json.dumps(sprite_config,indent=2)+"\n")
         sys.path.insert(0,str(SPRITE_DIR))
@@ -433,11 +678,16 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         qa_report=json.loads((qa_dir/"qa_report.json").read_text())
         generation_meta={"status":"complete","prompt":plan["prompt"],"live_capabilities":{k:v for k,v in live_again.items() if k!="raw"},
                          "scheduler_command":command,"client_stdout":stdout,"client_stderr":stderr,"video_path":str(video),
-                         "requested_i2v_dimensions_px":[prepared.width,prepared.height],
+                         "requested_dimensions_px":[prepared.width,prepared.height],
+                         "generation_engine":"h3" if is_h3 else "ltx","generation_mode":"keyframe" if is_h3 else "i2v",
                          "returned_video_dimensions_px":[output_video_stream.get("width"),output_video_stream.get("height")],
                          "video_sha256":_sha(video),"client_metadata_path":str(source_dir/"phosphene-client-metadata.json"),
                          "starting_image":{**preparation,"preserved_copy":str(source_copy),"preserved_sha256":_sha(source_copy),
                                            "prepared_path":str(prepared_path),"prepared_sha256":_sha(prepared_path)},
+                         "ending_image":({**end_preparation,
+                                           "preserved_copy":str(source_dir / f"end-original{_resolve(base,spec['end_image']).suffix.lower()}"),
+                                           "preserved_sha256":_sha(source_dir / f"end-original{_resolve(base,spec['end_image']).suffix.lower()}"),
+                                           "prepared_path":str(end_prepared_path),"prepared_sha256":_sha(end_prepared_path)} if is_h3 else None),
                          "references":reference_records,"sprite_revision":str(sprites),"qa_report":str(qa_dir/"qa_report.json"),
                          "qa_status":qa_report["overall_status"],"production_approval":qa_report["production_approval"],
                          "completed_at_utc":datetime.now(timezone.utc).isoformat()}

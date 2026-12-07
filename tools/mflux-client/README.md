@@ -1,6 +1,6 @@
 # Local MFLUX game art client
 
-`src/mflux_client.py` wraps the installed MFLUX 0.24.0 FLUX.2 Klein command, selects an output category under `~/AIStudio/outputs/images`, avoids existing filenames, validates PNG chunk integrity, and writes a JSON metadata sidecar. These outputs are source assets; copy them into a Godot project only after explicit approval.
+`src/mflux_client.py` wraps the installed MFLUX 0.24.0 FLUX.2 Klein command, selects an output category under `~/AIStudio/outputs/images`, avoids existing filenames, validates PNG chunk integrity, and writes a JSON metadata sidecar. `skills/generate-game-art/SKILL.md` now prefers Phosphene's local FLUX 3 Klein image engine. This standalone MFLUX client remains available as a separate, explicitly chosen fallback. These outputs are source assets; copy them into a Godot project only after explicit approval.
 
 Example Norse warrior concept:
 
