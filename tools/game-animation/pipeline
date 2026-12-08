@@ -1,4 +1,0 @@
-#!/bin/bash
-set -e
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-exec "$ROOT/tools/sprite-processor/.venv/bin/python" "$ROOT/tools/game-animation/pipeline_ctl.py" "$@"

@@ -29,13 +29,11 @@ make_venv() {
 make_venv "$TOOLS/mlx-audiocraft"
 "$TOOLS/mlx-audiocraft/.venv/bin/python" -m pip install -r "$TOOLS/mlx-audiocraft/requirements.txt"
 
-make_venv "$TOOLS/mflux-client"
-"$TOOLS/mflux-client/.venv/bin/python" -m pip install 'mflux==0.24.0'
-
 make_venv "$TOOLS/ace-step-client"
 "$TOOLS/ace-step-client/.venv/bin/python" -m pip install -e "$TOOLS/ace-step-client"
 
 make_venv "$TOOLS/phosphene-client"
+"$TOOLS/phosphene-client/.venv/bin/python" -m pip install -r "$TOOLS/phosphene-client/requirements.txt"
 
 make_venv "$TOOLS/sprite-processor"
 "$TOOLS/sprite-processor/.venv/bin/python" -m pip install -r "$TOOLS/sprite-processor/requirements.txt"
@@ -52,7 +50,7 @@ for skill in generate-game-art generate-game-music generate-game-sfx generate-ga
   target="$SKILL_DEST/$skill"
   if [[ -d "$source" ]]; then
     mkdir -p "$target"
-    rsync -a --ignore-existing "$source/" "$target/"
+    rsync -a "$source/" "$target/"
   fi
 done
 
@@ -60,5 +58,5 @@ mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT
 echo
 echo "Core tools installed. Sign in to Codex by running: codex"
 echo "Then run ./scripts/download-audio-models.sh for audio models."
-echo "Run ./scripts/download-image-models.sh only if you need the separate FLUX.2 image model."
+echo "Install the FLUX 3 image preset through Phosphene; check its live hardware fit and license."
 echo "Install Phosphene from Pinokio's Discover screen after first-run setup."

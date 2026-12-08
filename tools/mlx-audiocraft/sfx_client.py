@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -81,26 +83,20 @@ def check_backend() -> int:
 
 
 def active_known_gpu_workloads() -> list[str]:
-    """Find standalone known GPU generators, not persistent API/UI services."""
+    """Check Phosphene server-side work that may bypass the shared scheduler."""
+    url=os.environ.get("PHOSPHENE_URL","http://127.0.0.1:8198").rstrip("/")+"/status"
     try:
-        listing = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise RuntimeError(f"cannot inspect running processes before generation: {exc}") from exc
-    # ACE-Step API and UI processes stay alive while idle, so their presence
-    # does not indicate an active generation. ACE-Step activity is checked by
-    # the skill through the UI/API status; the scheduler handles managed jobs.
-    markers = ("mflux-generate-flux", "mflux_generate_flux")
-    found = []
-    for line in listing.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) < 2:
-            continue
-        pid, command = parts
-        if int(pid) == os.getpid():
-            continue
-        if any(marker in command.lower() for marker in markers):
-            found.append(f"pid {pid}: {command}")
-    return found
+        with urllib.request.urlopen(url,timeout=3) as response:
+            state=json.load(response)
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError):
+            return []  # Optional service is stopped.
+        raise RuntimeError(f"Cannot confirm Phosphene GPU state: {exc}") from exc
+    except (OSError,ValueError) as exc:
+        raise RuntimeError(f"Cannot confirm Phosphene GPU state: {exc}") from exc
+    if state.get("current") or state.get("queue") or (state.get("gpu") or {}).get("busy"):
+        return ["Phosphene has an active or queued GPU job"]
+    return []
 
 
 def validate_audio(path: Path, expected_duration: float) -> dict:
@@ -156,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"sfx: preflight failed: {exc}", file=sys.stderr)
             return 2
         if workloads:
-            print("sfx: standalone known GPU generator is active; wait for it to finish before AudioGen:\n  " +
+            print("sfx: known GPU generator is active; wait for it to finish before AudioGen:\n  " +
                   "\n  ".join(workloads), file=sys.stderr)
             return 75
     try:

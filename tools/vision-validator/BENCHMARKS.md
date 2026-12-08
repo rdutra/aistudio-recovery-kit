@@ -9,8 +9,7 @@ Checked on the AI Studio Apple Silicon machine on 2026-12-05.
 | Account usage | Uses existing signed-in account access and its supported limits. No API key or paid API dependency is configured. |
 | Ollama | Executable and local service unavailable |
 | MLX VLM | No `mlx-vlm` package or ready vision-language model found in the existing virtual environments |
-| Cached Hugging Face models | Only `black-forest-labs/FLUX.2-klein-4B` was found in the inspected model cache. It is an image-generation model, not a visual evaluator. |
-| Existing image/video tools | MFLUX and Phosphene are generation clients, not semantic visual evaluators |
+| Existing image/video tools | Phosphene is a generation client, not semantic visual evaluators |
 | Hardware | Apple M5, 24 GB unified memory |
 
 ## Terra evaluation fixture

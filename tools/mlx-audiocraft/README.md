@@ -24,7 +24,7 @@ This imports MLX and reports its default device. It does not load AudioGen weigh
 
 ## Generate
 
-Every generation command is launched through the shared GPU scheduler, which serializes it with other local GPU jobs. Before scheduling, the client checks for standalone MFLUX generator processes and refuses to run while one is active. Persistent ACE-Step API/UI processes are not treated as active jobs because they remain running while idle; check their generation status and wait for any active generation to finish before starting AudioGen. The API job status covers API-submitted work; check the UI separately for UI-started work. This preflight cannot identify every unrelated GPU workload; other local clients must use the shared scheduler for serialization:
+Every generation command is launched through the shared GPU scheduler, which serializes it with other local GPU jobs. Before scheduling, the client checks Phosphene status and refuses to run while its GPU is active or jobs are queued. Persistent ACE-Step API/UI processes are not treated as active jobs because they remain running while idle; check their generation status and wait for any active generation to finish before starting AudioGen. The API job status covers API-submitted work; check the UI separately for UI-started work. This preflight cannot identify every unrelated GPU workload; other local clients must use the shared scheduler for serialization:
 
 ```bash
 .venv/bin/python sfx_client.py \

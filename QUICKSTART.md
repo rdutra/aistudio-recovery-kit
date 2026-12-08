@@ -22,7 +22,7 @@ If `xcode-select --install` says the tools are already installed, continue.
 ./scripts/setup-macos.sh
 ```
 
-This installs the Homebrew dependencies, dmux with tmux, Codex CLI, Pinokio, the local Python clients, and ACE-Step 1.5. It also copies the four AIStudio game skills into `~/.agents/skills/` and creates the output folders.
+This installs the Homebrew dependencies, dmux with tmux, Codex CLI, Pinokio, the local Python clients, and ACE-Step 1.5. It also copies the six AIStudio game skills into `~/.agents/skills/` and creates the output folders.
 
 Open Pinokio once and finish its first-run setup:
 
@@ -42,15 +42,7 @@ Download the Hugging Face models used by sound-effects and music workflows:
 
 This downloads AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz language model into the standard Hugging Face cache. The first download takes time and several gigabytes. Some model repositories may require accepting their license or signing in to Hugging Face.
 
-To use the separate MFLUX image client with FLUX.2 Klein 4B, download that model independently:
-
-```sh
-./scripts/download-image-models.sh
-```
-
-Skip this if you only plan to use image models managed by Phosphene.
-
-Install Phosphene from Pinokio's UI: open **Discover**, find **Phosphene**, and select **Install**. The base LTX video engine requires substantial disk space (about 27.5 GB before first start, with about 10.7 GB of core extras downloading afterward). When installation finishes, click **Start** and wait for Phosphene to report ready at `http://127.0.0.1:8198`. Optional Q8, High, Hailuo H3, YuE2, and character-training models are separate downloads; install those only if you plan to use those features.
+Install Phosphene from Pinokio's UI: open **Discover**, find **Phosphene**, and select **Install**. The base LTX video engine requires substantial disk space (about 27.5 GB before first start, with about 10.7 GB of core extras downloading afterward). When installation finishes, click **Start** and wait for Phosphene to report ready at `http://127.0.0.1:8198`. Optional FLUX 3 image presets, Q8, High, Hailuo H3, YuE2, and character-training models are separate downloads; install those only if you plan to use those features.
 
 ## 4. Start the services
 
@@ -61,7 +53,7 @@ cd ~/AIStudio/tools/ACE-Step-1.5
 ./start_api_server_macos.sh
 ```
 
-Leave this terminal open while generating music. The API client uses `http://127.0.0.1:8001`. Start Phosphene from Pinokio when you need video generation. MFLUX and AudioGen run on demand.
+Leave this terminal open while generating music. The API client uses `http://127.0.0.1:8001`. Start Phosphene from Pinokio when you need image or video generation. AudioGen runs on demand.
 
 ## 5. Start dmux agents
 
@@ -85,8 +77,10 @@ The skills route the jobs through the shared GPU scheduler where supported and p
 
 ## 6. After setup
 
-- If an audio generator reports missing weights, rerun `./scripts/download-audio-models.sh`. For MFLUX, rerun `./scripts/download-image-models.sh`; otherwise let the relevant app finish its first-run model download.
+- If an audio generator reports missing weights, rerun `./scripts/download-audio-models.sh`. For images and videos, install the selected compatible preset in Phosphene.
 - If a service is unavailable, start its app: ACE-Step in its terminal, Phosphene in Pinokio.
 - Back up `outputs/` separately if you want to preserve generated assets. It is intentionally not stored in Git.
 - Keep the machine on power and avoid starting multiple heavy model downloads or generations at the same time.
 
+
+See [README.md](README.md) for exact image, video, animation, CPU recovery, validation and test commands. Local game production controllers and outputs must be backed up separately.

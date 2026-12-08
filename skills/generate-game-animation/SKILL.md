@@ -9,7 +9,7 @@ metadata:
 
 ## Choose the backend before generating
 
-For The Third Interface's approved flat-shaded cinematic illustration direction, use Phosphene H3 full-frame sprites as the primary backend, including locomotion and expressive idle/acting. Use CPU cutout rigs only where appropriate for mechanical or explicitly modular movements; do not route illustrated characters to rigid rigs merely because the art is simple. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for native registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve previous pixel artwork and all immutable revisions. Use High when doing final-quality review, subject to live capability and memory; no generation is production-approved without playback review. For other projects choose the backend based on artwork and motion requirements. The CPU renderer remains available at `~/AIStudio/tools/rig-animation/render_rig_animation.py`.
+For full-frame illustrated characters, prefer Phosphene H3 keyframes for locomotion and expressive acting when the live engine supports the required preset. Use CPU cutout rigs where appropriate for explicitly modular or mechanical motion. Select the backend based on the project's art direction and motion requirements. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve immutable revisions. Use High for final-quality review subject to live capability and memory; no generation is production-approved without playback review.
 
 ## Video backend (complex acting and appropriate artwork)
 
@@ -64,17 +64,17 @@ The exact prior endpoint is exported as frame zero only if the registered raw st
 Retain the raw video, raw registered opening/closing PNGs, raw and exported per-frame hashes and `continuity_report.json`. QA continues to check exact handoff, clipping, loop seam, palette, timing and references, and requires visual review of the modified frames. Never mislabel a frontal portrait as a turnaround or relax the zero-pixel handoff requirement to pass a candidate. Direct standalone processing opts in through `continuity`; future chained orchestrator runs opt in by default and may explicitly disable either switch for diagnostics. Non-chained animation defaults remain unchanged.
 
 
-## Mandatory Terra review for The Third Interface
+## Project-profile semantic review
 
-For this project use the versioned art profile at `~/AIStudio/outputs/animation-inputs/flat-style-20261206/terra-art-profile-v001/profile.json`. It pins approved character turnaround images, the illustrated scene reference, reference-derived palette RGB values, motion direction and registered-pose rules. It is immutable: create a new version if the owner changes the art direction or palette. Do not silently revert to pixel-art criteria.
+Use the game's versioned art profile, supplied explicitly by the project. It pins approved character references, style, palette, motion and registered-pose requirements. Do not infer a project profile or silently substitute one.
 
-For a completed generation revision or corrected sprite revision, use the post-render review runner (no regeneration):
+For a completed generation revision or corrected sprite revision, run the post-render review (no regeneration):
 
 ```sh
 tools/sprite-processor/.venv/bin/python tools/vision-validator/review_animation_revision.py \
   path/to/completed/revision \
-  --profile ~/AIStudio/outputs/animation-inputs/flat-style-20261206/terra-art-profile-v001/profile.json \
+  --profile /absolute/path/to/project/profile.json \
   --output path/to/new/semantic-review
 ```
 
-Use `--pose` for seated pose candidate folders; a successful semantic report does not grant owner approval. Use `--prepare-only` to assemble the full request without any cloud inference. For the autonomous generator set `AISTUDIO_ART_PROFILE` to the profile path. Terra runs remotely through authenticated Codex CLI, separately from local technical QA. Send only explicitly scoped visual references and candidate evidence. Review each generated candidate and final corrected/extracted export; retain reports and hashes. If Terra fails or is unavailable, record REVIEW_REQUIRED; do not silently skip review or publish. No automatic regeneration for the current production batch. Continuous playback and Godot handoffs require human/in-engine review.
+Use `--pose` for pose candidate folders and `--prepare-only` to assemble the request without cloud inference. Set `AISTUDIO_ART_PROFILE` for autonomous generation when the project supplies a profile. Terra runs remotely through authenticated Codex CLI, separately from local technical QA. Send only scoped reference and candidate evidence. Retain reports and hashes. Unavailable or inconclusive review remains REVIEW_REQUIRED; never silently skip a required project review. Continuous playback and in-engine handoffs require human review. See the project's own production instructions for its approval policy.

@@ -2,7 +2,7 @@
 
 Deterministic video-to-sprite processing for existing Phosphene or other video clips. The processor does not call generative services, change source footage, infer missing anatomy, or claim artistic approval. It creates immutable revision directories and stops on collisions.
 
-The working production requirements are in [`../../docs/phosphene-sprite-pipeline-v0.1.md`](../../docs/phosphene-sprite-pipeline-v0.1.md). The old requested name `PHOSPHENE_SPRITE_PIPELINE.md` was not present; the versioned working specification was used.
+See [Animation transitions](ANIMATION_TRANSITIONS.md) for the reusable registration and playback contract. Project-specific art requirements belong in local project specifications.
 
 ## Install
 

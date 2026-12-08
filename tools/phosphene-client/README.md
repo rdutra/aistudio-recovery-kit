@@ -1,4 +1,4 @@
-# Phosphene video client
+# Phosphene image and video clients
 
 Standalone Python 3 client for the loopback Phosphene API. It supports LTX text-to-video/image-to-video and live-advertised Hailuo H3 start/end keyframes. It submits one asynchronous job, polls `/status`, requests `/stop?id=…` on timeout or interruption, waits until the server confirms a terminal state, downloads the MP4 via `/file`, validates the video stream with `ffprobe`, and writes a JSON sidecar under `~/AIStudio/outputs/video`.
 
@@ -22,3 +22,32 @@ python3 -m unittest discover -s ~/AIStudio/tools/phosphene-client/tests -v
 ```
 
 Tests use mocked API and ffprobe responses; no model is loaded and no GPU generation occurs.
+
+
+## FLUX 3 image generation
+
+Install the image-client dependency in its environment:
+```sh
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Start Phosphene in Pinokio, install a compatible FLUX 3 preset and review its
+license. From AIStudio:
+```sh
+PY=tools/phosphene-client/.venv/bin/python
+mkdir -p outputs/images/concepts/example/r001
+printf '%s\n' 'Original game environment concept, readable shapes' > outputs/images/concepts/example/r001/prompt.txt
+"$PY" tools/gpu-job-scheduler/gpu_job_scheduler.py --wait-timeout 3600 -- \
+  "$PY" tools/phosphene-client/phosphene_image_client.py \
+  --prompt-file outputs/images/concepts/example/r001/prompt.txt \
+  --output outputs/images/concepts/example/r001/candidate.png \
+  --preset flux3_distilled_q4 --aspect 16:9s --seed 41
+```
+
+Add `--reference /absolute/path/to/reference.png` for reference-conditioned
+generation. Supported small presets are `1:1s`, `9:16s`, and `16:9s`.
+Use `--dry-run` to inspect the request and hardware/cache capabilities without
+generation. Each job needs a unique output folder; the client preserves its
+job receipt and provider metadata and refuses to overwrite an existing
+candidate. An ambiguous submission must be inspected before retrying.
+All model downloads and license acceptance are managed by Phosphene.

@@ -284,6 +284,23 @@ def detect_letterbox_crop(image: np.ndarray, *, minimum_bar_px: int = 8, near_bl
     return {"x": crop_left, "y": crop_top, "width": crop_right - crop_left, "height": crop_bottom - crop_top}
 
 
+def verified_letterbox_crop(paths):
+    """Remove only fixed paired dark bars, verified across every decoded frame."""
+    first = cv2.imread(str(paths[0]), cv2.IMREAD_COLOR)
+    if first is None:
+        raise ProcessingError("Could not read first frame for letterbox detection")
+    crop = detect_letterbox_crop(first)
+    if crop is None:
+        return None
+    for path in paths:
+        frame = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if frame is None or frame.shape != first.shape:
+            raise ProcessingError("Unreadable or inconsistent decoded frame")
+        if detect_letterbox_crop(frame) != crop:
+            raise ProcessingError("Letterbox geometry changes across frames; manual source crop review required")
+    return crop
+
+
 def contact_sheet(frames: list[Image.Image], cols: int, cell: tuple[int, int]) -> Image.Image:
     cw, ch = cell; rows = math.ceil(len(frames) / cols)
     sheet = Image.new("RGB", (cw * cols, ch * rows), (48, 48, 48))
@@ -314,12 +331,12 @@ def process(config_path: Path, output_root: Path, ffmpeg: str = "ffmpeg", ffprob
         src_frames = probe["frame_timestamps"]
         with tempfile.TemporaryDirectory(prefix="sprite-frames-") as work:
             paths = extract_frames(source, Path(work) / "frames", len(src_frames), ffmpeg)
-            if cfg.get("detect_letterbox") and cfg.get("source_crop"):
+            if cfg.get("detect_letterbox") and cfg.get("source_crop") and not cfg.get("letterbox_crop_detected"):
                 raise ProcessingError("Set either source_crop or detect_letterbox, not both")
             if cfg.get("detect_letterbox"):
-                first_bgr = cv2.imread(str(paths[0]), cv2.IMREAD_COLOR)
-                if first_bgr is None: raise ProcessingError("Could not read first frame for letterbox detection")
-                detected_crop = detect_letterbox_crop(first_bgr)
+                detected_crop = verified_letterbox_crop(paths)
+                if cfg.get("source_crop") and cfg["source_crop"] != detected_crop:
+                    raise ProcessingError("Previously detected letterbox does not match source video")
                 cfg["source_crop"] = detected_crop
                 cfg["letterbox_crop_detected"] = detected_crop is not None
                 stored_config = {key:value for key,value in cfg.items() if not key.startswith("_")}

@@ -396,7 +396,7 @@ def build_prompt(spec: dict) -> str:
     for reference in spec.get("character_references", []):
         if reference.get("notes"):
             lines.append(f"Reference ({reference.get('role', 'character')}): {reference['notes']}")
-    lines.append("No dialogue audio, soundtrack, text, subtitles, camera shake, or scene transition.")
+    lines.append("Silent game-animation reference only. No speech audio, music, sound effects, ambience, or other audible sound. Visual mouth movement is allowed when requested. No text, subtitles, camera shake, or scene transition.")
     return "\n\n".join(lines)
 
 
@@ -497,6 +497,7 @@ def build_generation_command(spec: dict, prepared_image: Path, prepared_size: tu
                "--height", str(prepared_size[1]), "--quality", generation.get("quality", "balanced"),
                "--output-name", spec["id"], "--job-timeout", str(spec["generation"].get("job_timeout_seconds", 3600)),
                "--poll-interval", str(generation.get("poll_interval_seconds", 15))]
+    command.append("--video-only")
     seed = generation.get("seed")
     if seed is not None:
         command += ["--seed", str(int(seed))]
@@ -554,6 +555,33 @@ def _processor_config(spec: dict, video: Path, config_path: Path, base: Path) ->
     if out.get("detect_letterbox", bool(previous and out.get("source_crop") is None)): result["detect_letterbox"]=True
     if out.get("scale") is not None: result["scale"]=float(out["scale"])
     return result
+
+
+def registered_processor_config(spec, video, config_path, base, preparation, output_video_stream):
+    is_h3=spec["generation"].get("engine","ltx")=="h3"
+    sprite_config=_processor_config(spec,video,config_path,base)
+    if is_h3 and preparation.get("prepared_anchor_px") is not None:
+        anchor=sprite_config["anchor"]
+        anchor.pop("source_px",None)
+        anchor["source_image_px"]=preparation["prepared_anchor_px"]
+        anchor["source_image_size_px"]=preparation["prepared_size_px"]
+        sprite_config["scale"]=1.0
+        sprite_config["auto_fit_scale"]=False
+    if not is_h3 and tuple(preparation.get("source_size_px",[]))==tuple(spec["output_requirements"]["frame_size"]) and spec["output_requirements"].get("scale")==1.0 and not spec["output_requirements"].get("auto_fit_scale",True) and preparation.get("upscale_factor")==1:
+        anchor=sprite_config["anchor"]
+        xy=anchor.get("px")
+        if xy is not None:
+            left,top=preparation["placement_px"]
+            anchor.pop("source_px",None)
+            anchor["source_image_px"]=[xy[0]+left,xy[1]+top]
+            anchor["source_image_size_px"]=preparation["prepared_size_px"]
+    # LTX may return a portrait delivery raster with fixed black padding.
+    # Only infer a crop for an actual prepared-canvas geometry mismatch.
+    ref = sprite_config["anchor"].get("source_image_size_px")
+    dw, dh = output_video_stream.get("width"), output_video_stream.get("height")
+    if not is_h3 and ref and dw and dh and abs((dw/ref[0])/(dh/ref[1])-1)>.005 and not sprite_config.get("source_crop"):
+        sprite_config["detect_letterbox"] = True
+    return sprite_config
 
 
 def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
@@ -642,7 +670,7 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         original_spec_copy=source_dir/"animation-spec.json"
         shutil.copy2(Path(spec_path).expanduser().resolve(),original_spec_copy)
         video_dir.mkdir(parents=True,exist_ok=True)
-        env=os.environ.copy(); env["PHOSPHENE_OUTPUT_DIR"]=str(video_dir)
+        env=os.environ.copy(); env["PHOSPHENE_OUTPUT_DIR"]=str(video_dir); env["PHOSPHENE_JOB_RECEIPT"]=str(source_dir/"phosphene-job-receipt.json")
         # Re-check via the existing client inside its own preflight as well; scheduler protects GPU jobs.
         live_again=live_capabilities(status_provider)
         check_capability(live_again,spec,prepared.size)
@@ -659,15 +687,10 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
             raise AnimationError("Phosphene client reported missing video or generation metadata")
         shutil.copy2(client_metadata,source_dir/"phosphene-client-metadata.json")
         client_details=json.loads(client_metadata.read_text())
+        if any(stream.get("codec_type")!="video" for stream in client_details.get("ffprobe",{}).get("streams",[])):
+            raise AnimationError("Game animation export must contain only video streams")
         output_video_stream=next((stream for stream in client_details.get("ffprobe",{}).get("streams",[]) if stream.get("codec_type")=="video"),{})
-        sprite_config=_processor_config(spec,video,source_dir/"sprite-config.json",base)
-        if is_h3 and preparation.get("prepared_anchor_px") is not None:
-            anchor=sprite_config["anchor"]
-            anchor.pop("source_px",None)
-            anchor["source_image_px"]=preparation["prepared_anchor_px"]
-            anchor["source_image_size_px"]=preparation["prepared_size_px"]
-            sprite_config["scale"]=1.0
-            sprite_config["auto_fit_scale"]=False
+        sprite_config=registered_processor_config(spec,video,source_dir/"sprite-config.json",base,preparation,output_video_stream)
         sprite_config_path=source_dir/"sprite-config.json"
         sprite_config_path.write_text(json.dumps(sprite_config,indent=2)+"\n")
         sys.path.insert(0,str(SPRITE_DIR))
@@ -680,6 +703,7 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
                          "scheduler_command":command,"client_stdout":stdout,"client_stderr":stderr,"video_path":str(video),
                          "requested_dimensions_px":[prepared.width,prepared.height],
                          "generation_engine":"h3" if is_h3 else "ltx","generation_mode":"keyframe" if is_h3 else "i2v",
+                         "audio_policy":"video_only_export","audio_generation_disabled":client_details.get("audio_generation_disabled",False),
                          "returned_video_dimensions_px":[output_video_stream.get("width"),output_video_stream.get("height")],
                          "video_sha256":_sha(video),"client_metadata_path":str(source_dir/"phosphene-client-metadata.json"),
                          "starting_image":{**preparation,"preserved_copy":str(source_copy),"preserved_sha256":_sha(source_copy),
@@ -695,7 +719,8 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
         return {"output_revision":str(target),"video":str(video),"sprites":str(sprites),"qa_report":str(qa_dir/"qa_report.json"),
                 "qa_status":qa_report["overall_status"],"production_approval":qa_report["production_approval"]}
     except Exception as exc:
-        failure={"status":"failed","error":f"{type(exc).__name__}: {exc}","failed_at_utc":datetime.now(timezone.utc).isoformat(),
+        recoverable = (source_dir/"sprite-config.json").is_file() and (source_dir/"phosphene-client-metadata.json").is_file()
+        failure={"status":"failed","stage":"post_processing" if recoverable else "generation_or_preparation","recoverable_source":recoverable,"error":f"{type(exc).__name__}: {exc}","failed_at_utc":datetime.now(timezone.utc).isoformat(),
                  "starting_image":preparation,"prepared_image":str(prepared_path),"generation_command":command,
                  "preserved_revision":str(target)}
         (source_dir/"generation-failure.json").write_text(json.dumps(failure,indent=2)+"\n")

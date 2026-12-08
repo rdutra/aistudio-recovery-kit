@@ -11,7 +11,7 @@
     "revision": {"type": "string", "default": "r001"},
     "source_video": {"type": "string"},
     "source_crop": {"type": "object", "description": "Optional explicit x/y/width/height crop in decoded source-video pixels, applied before chroma matte processing. Useful for known letterboxing; original video is preserved.", "required": ["x", "y", "width", "height"], "properties": {"x": {"type": "integer", "minimum": 0}, "y": {"type": "integer", "minimum": 0}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, "additionalProperties": false},
-    "detect_letterbox": {"type": "boolean", "description": "If true, detect paired uniform near-black bars from the first decoded frame and persist the resolved crop for identical reuse during source QA."},
+    "detect_letterbox": {"type": "boolean", "description": "If true, detect paired uniform near-black bars from the first decoded frame, verify consistent geometry across all decoded frames, and persist the resolved crop for identical reuse during source QA."},
     "letterbox_crop_detected": {"type": "boolean", "description": "Processor metadata indicating source_crop was resolved by detect_letterbox; permits both fields in immutable QA configs."},
     "reference_turnaround": {"type": ["string", "null"]},
     "previous_endpoint": {"type": ["string", "null"]},

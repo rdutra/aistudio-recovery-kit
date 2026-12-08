@@ -1,6 +1,6 @@
 # Game character animation generator
 
-**Backend selection:** This is the video backend. For simplified flat-shaded characters, use the CPU-only [cutout rig renderer](../rig-animation/README.md) for locomotion, idle, typing and simple gestures; use this backend for complex acting when appropriate. Do not use prompt-only video generation as the default for simplified walking. Both produce review packs, not production approval.
+**Backend selection:** Prefer registered H3 keyframes for full-frame illustrated motion and the CPU-only [cutout rig renderer](../rig-animation/README.md) for suitable modular or mechanical animations. Choose based on the project art direction and motion requirements. Both produce review packs, not production approval.
 
 This is a narrow orchestrator for 2D game-character image-to-video work. It reuses the existing Phosphene client, shared GPU scheduler, sprite processor and technical QA. It does not implement a video API, queue, scheduler, image generator, or game-publishing step.
 
@@ -65,7 +65,7 @@ Only explicit semantic `FAIL` checks with corrective instructions trigger anothe
 
 The model may change pose, face, clothing details, props, or timing despite prompt constraints. The sprite pipeline can report some technical defects but does not repair missing limbs, clipped objects, identity drift, or invalid handoffs. A loop prompt cannot guarantee a valid cycle. Inspect source and diagnostics manually before approving assets.
 
-Exact handoffs use the previous approved PNG as the I2V start image; no MFLUX redraw or approximation is made. The deterministic preparation stage preserves opaque source pixels, changes only transparent pixels to green, applies integer nearest-neighbor upscale, and adds configured green padding.
+Exact handoffs use the previous approved PNG as the I2V start image; no generative redraw or approximation is made. The deterministic preparation stage preserves opaque source pixels, changes only transparent pixels to green, applies integer nearest-neighbor upscale, and adds configured green padding.
 
 H3's live status may advertise capabilities that the LTX tier does not: each engine is gated independently. This implementation supports H3's start/end keyframe mode and LTX I2V; it does not assume that other H3 modes are usable. H3 Draft is a 24 fps model cell whose preset frame count may make the exact duration slightly longer than the nominal value. Review the installed Phosphene/model license before commercial use, as described in the cinematic skill.
 
@@ -85,24 +85,70 @@ The exact prior endpoint is exported as frame zero only if the registered raw st
 
 Retain the raw video, raw registered opening/closing PNGs, raw and exported per-frame hashes and `continuity_report.json`. QA continues to check exact handoff, clipping, loop seam, palette, timing and references, and requires visual review of the modified frames. Never mislabel a frontal portrait as a turnaround or relax the zero-pixel handoff requirement to pass a candidate. Direct standalone processing opts in through `continuity`; future chained orchestrator runs opt in by default and may explicitly disable either switch for diagnostics. Non-chained animation defaults remain unchanged.
 
-### P-001 unattended queue controls
-Run from any directory:
-- `~/AIStudio/tools/game-animation/pipeline status` — controller state, pending resume and active job.
-- `~/AIStudio/tools/game-animation/pipeline pause` — finish active render/QA and stop at a safe boundary; no new generation. Does not freeze midway through denoising.
-- `~/AIStudio/tools/game-animation/pipeline resume` — start from preserved manifest/status/revisions; if pausing, schedule a safe resume after exit.
-- `~/AIStudio/tools/game-animation/pipeline reload` — finish active work, restart with current manifest and controller code. No duplicate controller. Pause cancels a scheduled resume.
-A crash with stale RUNNING state is not automatically restarted; investigate the controller and GPU logs first. Candidate review statuses remain preserved; resume does not promote failed clips. This command controls the P-001 queue, not all independent AIStudio tools.
+### Silent animation exports
+Every game-animation request explicitly asks for silence (no speech audio, music, sound effects, or ambience; visual speaking motion remains allowed) and passes `--video-only` to the shared Phosphene client. The client losslessly remuxes downloaded MP4s to the video stream only, validates with FFprobe, and records the audio policy in provenance. The current installed H3 video runner uses joint video/audio denoising; it does not expose a supported audio-compute disable switch. Silent export does not imply faster denoising or lower GPU memory use. Existing source revisions are preserved. Other Phosphene client uses, such as cinematic work, retain their default audio behavior unless explicitly opting in.
 
-### Animated HTML review
-`~/AIStudio/tools/game-animation/pipeline review` builds and opens the current P-001 animation review in the browser. The original walking-family CSS is reused verbatim. Each completed candidate has its actual exported GIF, frame count, atlas and contact sheet links; available QA and loop reports are linked. Validated split families use their original start/loop/stop GIFs and continuous sequence; unsplit exports are explicitly marked as such. Latest completed revision remains visible while a corrective render is running. Review-required and rejected clips are deliberately visible, labeled with controller status. Controller updates automatically rebuild the page atomically on render/export and QA boundaries; refresh the browser to see changes. HTML errors are logged and do not interrupt the GPU queue. No production approval is implied. Output: outputs/animation-inputs/flat-style-20261206/anthropos-production-20261206/animation-review.html.
+## Recover an existing video without generating again
 
-### Local network animation review
-The read-only server is available at http://192.168.86.31:8765/ on the current home LAN (192.168.86.0/24). It reads the latest atomic HTML export and serves only GIF, PNG, and JSON assets explicitly linked by that page. No directory browsing, write endpoints, or arbitrary file access. No authentication: use on trusted LAN only; do not forward the port to the internet. The server is independent of the generation controller and is not configured to launch at reboot. If the Mac LAN IP changes, restart with the new bind address and subnet. Launch from AIStudio:
-```bash
-tools/sprite-processor/.venv/bin/python tools/game-animation/serve_animation_review.py --bind 192.168.86.31 --network 192.168.86.0/24 --port 8765
+LTX can deliver a letterboxed 9:16 raster when a 2:3 image is supplied.
+The sprite processor now detects fixed paired black padding, verifies the
+crop against every decoded frame, then resolves the prepared-canvas anchor.
+It rejects ambiguous or changing geometry rather than stretching the character.
+
+From the repository root, inspect a failed revision (read-only):
+```sh
+tools/sprite-processor/.venv/bin/python tools/game-animation/recover_animation.py /absolute/path/to/failed/revision
 ```
-The detached instance records PID and log under the unattended-v001 directory (review-server.pid and review-server.log).
 
-### Owner-driven review and correction queue
-The LAN review page now supports owner login with a locally generated 8-digit PIN (unattended-v001/review-pin.txt, mode 0600). After login, approve a candidate or reject with a concrete note; the server validates the exact artifact manifest hash, requires same-origin authenticated POST and CSRF protection, and writes a revision-bound feedback ledger atomically. Unauthenticated viewers can only inspect assets. Use on trusted LAN only (HTTP is not encrypted); do not forward the port. Session resets on server restart.
-At every safe job boundary the unattended controller consumes new decisions once. Approvals bypass uncertain semantic gates for the reviewed clip but preserve technical failures, run loop/family or endpoint validation, and retain artifacts for integration review. Newly split families are separately reviewable. Rejections produce a new immutable candidate with the owner's note plus available Terra corrections, keeping canonical endpoints, camera and quality. At most two owner-directed retries per asset, one per distinct decision, within the existing global H3 budget. A later automatically generated revision already rejected by Terra can use older owner feedback as guidance without falsely labeling that revision owner-reviewed. Existing approved/rejected records are retained; stale reviews, unresolved family source specs, exhausted budget, and failed/incomplete correction exports are held for inspection rather than blindly retried. An idle completed controller resumes automatically upon feedback unless explicitly paused. Final Godot integration and publication are not automatic. 
+Add `--apply` to create a new sibling revision, preserving the original
+video, hashes, references, failure record and specification. This runs only
+sprite processing and technical QA. Repeating recovery of an already recovered
+source returns its existing candidate instead of creating duplicates.
+
+For a server render that completed after a client timeout, the
+`recover_server_render.stage` API verifies the receipt, prompt, seed and
+conditioning images before staging its video for ordinary CPU recovery.
+The project queue adapter, if installed locally, also supports
+`recover_animation.py --queue /path/to/run --apply`. Standalone recovery does
+not depend on a project queue.
+
+### Registered motion finalization (CPU only)
+
+The controller routes registered source clips by action and playback intent:
+idle and seated typing use a canonical-return loop (virtual terminal omitted);
+walking/running use conservative gait-cycle start/loop/stop extraction;
+speech gestures and object interactions use discrete canonical-to-canonical
+one-shots, including actions originally requested as loops. Explicit one-shots
+remain one-shots. No intermediate silhouette is invented. Raw endpoint
+compatibility and adjacent-frame jump checks must pass before exact canonical
+palette-mapped endpoints are locked. Derived atlases and playback previews are
+stored separately, keyed by immutable source and canonical pose hashes.
+Source approval does not transfer to edited playback; the review page requests
+a fresh revision-bound decision. Rejected deterministic playback is held for
+technical review, not automatically regenerated. Incompatible gait or pose
+boundaries remain held. Prop tracks and in-game staging are separate gates.
+
+The portable finalizer runs on an individual exported revision:
+
+```sh
+PY=tools/sprite-processor/.venv/bin/python
+REV=/absolute/path/to/exported/revision
+"$PY" tools/game-animation/finalize_registered_motion.py "$REV"
+"$PY" tools/game-animation/finalize_registered_motion.py "$REV" --apply
+"$PY" tools/game-animation/finalize_registered_motion.py /absolute/path/to/playback_candidate --verify
+```
+
+The default invocation plans without writing. Use `--spec` with the original
+specification if preserved canonical pose copies are unavailable. Walking
+recovery may produce only start and loop; a `gait_partial` manifest explicitly
+requires a stop transition before integration. All outputs require playback
+review. No GPU generation or publication occurs.
+
+## Local project controllers
+
+Game-specific orchestration, character imports, review pages and local
+production runbooks are intentionally excluded from the recovery kit.
+Existing working copies remain in place; a fresh clone contains only the
+portable tools. Keep project controllers backed up with their project.
+On a machine with a local controller installed, consult
+`LOCAL_PROJECT_RUNBOOK.md` for its queue, review and CPU-only backlog commands.

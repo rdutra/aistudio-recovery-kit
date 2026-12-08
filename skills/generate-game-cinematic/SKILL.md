@@ -37,7 +37,7 @@ On timeout or interruption, the client calls Phosphene's documented `/stop?id=â€
 
 ## Limits, formats and licensing
 
-Phosphene submits asynchronous jobs and returns MP4 video. LTX is trained for 24 fps; valid frame counts are `8n+1`. The 24 GB Apple Silicon compact tier clamps or rejects dimensions beyond its advertised limits and can consume substantial unified memory and swap. Rendering competes with Devstral, MFLUX and ACE-Step, so use the shared scheduler and avoid concurrent generation. Generation time varies by frames, dimensions, model warmup, quality and system memory; measure each run from sidecar and live memory status rather than promising an ETA.
+Phosphene submits asynchronous jobs and returns MP4 video. LTX is trained for 24 fps; valid frame counts are `8n+1`. The 24 GB Apple Silicon compact tier clamps or rejects dimensions beyond its advertised limits and can consume substantial unified memory and swap. Rendering competes with other Phosphene jobs, local language models and ACE-Step, so use the shared scheduler and avoid concurrent generation. Generation time varies by frames, dimensions, model warmup, quality and system memory; measure each run from sidecar and live memory status rather than promising an ETA.
 
 Phosphene's package/license and LTX-2.5 model license are separate from rights in prompts, source images and generated clips. Review Phosphene's included license notices and the installed LTX model's license/terms before commercial distribution. Only use source artwork you have rights to use. The video output is MP4; the sidecar is JSON. No automatic import into the game project occurs.
 

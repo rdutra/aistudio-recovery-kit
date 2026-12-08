@@ -14,7 +14,7 @@ class Resp:
 
 def response(obj): return Resp(json.dumps(obj).encode())
 def args(**kw):
-    d=dict(mode='t2v',prompt='test',width=512,height=320,frames=121,quality='balanced',seed=3,image=None,output_name='sample',job_timeout=1,poll_interval=0)
+    d=dict(engine='ltx',mode='t2v',prompt='test',width=512,height=320,frames=121,quality='balanced',seed=3,image=None,output_name='sample',job_timeout=1,poll_interval=0)
     d.update(kw); return SimpleNamespace(**d)
 
 class ClientTests(unittest.TestCase):
@@ -41,6 +41,16 @@ class ClientTests(unittest.TestCase):
         stopped=[]; c.cancel=lambda jid: stopped.append(jid)
         with self.assertRaisesRegex(pc.ClientError,'Timed out'): c.wait('j-timeout')
         self.assertEqual(stopped,['j-timeout'])
+    def test_timeout_retains_late_success(self):
+        c=pc.PhospheneClient(timeout=0,sleep=lambda _:None)
+        result={'id':'j-late','status':'done','output_path':'/server/complete.mp4'}
+        c.cancel=lambda jid:result
+        self.assertEqual(c.wait('j-late'),result)
+    def test_completed_job_is_not_stopped(self):
+        c=pc.PhospheneClient()
+        c.status=lambda:{'current':None,'history':[{'id':'j-complete','status':'done'}]}
+        c.request=lambda *a,**kw:self.fail('Completed job must not be stopped')
+        self.assertEqual(c.cancel('j-complete')['status'],'done')
     def test_interrupted_stops_before_return(self):
         import threading
         c=pc.PhospheneClient(); c.cancel=lambda jid:None

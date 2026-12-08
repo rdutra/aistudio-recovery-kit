@@ -167,10 +167,10 @@ class SfxClientTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "concurrent metadata")
             self.assertFalse((Path(td) / "race.wav").exists())
 
-    def test_active_mflux_generator_blocks_generation(self):
+    def test_active_phosphene_generator_blocks_generation(self):
         with tempfile.TemporaryDirectory() as td:
             err = io.StringIO()
-            with patch("sfx_client.active_known_gpu_workloads", return_value=["pid 123: mflux-generate-flux"]), \
+            with patch("sfx_client.active_known_gpu_workloads", return_value=["Phosphene has an active or queued GPU job"]), \
                     patch("sfx_client.subprocess.run") as run, redirect_stderr(err):
                 code = sfx_client.main(["--prompt", "impact", "--output-name", "blocked", "--output-dir", td])
             self.assertEqual(code, 75)

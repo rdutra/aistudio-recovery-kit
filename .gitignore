@@ -17,3 +17,28 @@ tools/ACE-Step-1.5/
 .dmux/
 backups/
 
+
+# Local project orchestration and production runbooks (not portable studio tools)
+/tools/game-animation/unattended_anthropos.py
+/tools/game-animation/build_p001_ambient.py
+/tools/game-animation/build_animation_review.py
+/tools/game-animation/owner_review.py
+/tools/game-animation/pipeline_ctl.py
+/tools/game-animation/pipeline
+/tools/game-animation/queue_overview.py
+/tools/game-animation/serve_animation_review.py
+/tools/game-animation/operations_dashboard.py
+/tools/game-animation/import_linda_r003.py
+/tools/game-animation/import_linda_r004.py
+/tools/game-animation/tests/test_animation_review.py
+/tools/game-animation/tests/test_owner_review.py
+/tools/game-animation/tests/test_pipeline_ctl.py
+/tools/game-animation/tests/test_queue_overview.py
+/tools/game-animation/tests/test_unattended_anthropos.py
+/tools/game-animation/tests/test_operations_dashboard.py
+/docs/phosphene-sprite-pipeline-v0.1.md
+/tools/game-animation/LOCAL_PROJECT_RUNBOOK.md
+
+# Local project-specific recovery adapter and tests
+/tools/game-animation/recover_project_queue.py
+/tools/game-animation/tests/test_project_recovery.py

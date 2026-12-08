@@ -15,34 +15,26 @@ Check Phosphene with `GET /agents/info` or the `phosphene status` command, then 
 
 ## Generate through Phosphene
 
-For text-to-image work, use Phosphene's installed CLI. Get its exact CLI path from `/agents/info`; on this Pinokio install it is `~/Pinokio/api/phosphene.git/agents/phosphene_cli.py`. Run the command through the shared GPU scheduler and write into a new output folder:
+Use the repository's image client with the shared GPU scheduler. For example,
+from the AIStudio root (create the prompt file first):
 
 ```sh
-python3 ~/AIStudio/tools/gpu-job-scheduler/gpu_job_scheduler.py --wait-timeout 3600 -- \
-  python3 ~/Pinokio/api/phosphene.git/agents/phosphene_cli.py image \
-  "Full-body Norse warrior concept art, layered wool and weathered leather, bold silhouette, storm-lit fjord, original game art" \
-  --engine flux3_distilled_q4 --aspect 9:16s --n 1 --seed 41 --wait \
-  --out ~/AIStudio/outputs/images/characters/norse-warrior/r001
+tools/phosphene-client/.venv/bin/python tools/gpu-job-scheduler/gpu_job_scheduler.py --wait-timeout 3600 -- \
+  tools/phosphene-client/.venv/bin/python tools/phosphene-client/phosphene_image_client.py \
+  --prompt-file /absolute/path/to/prompt.txt \
+  --output outputs/images/characters/character-concept/r001/candidate.png \
+  --preset flux3_distilled_q4 --aspect 9:16s --seed 41
 ```
 
-Phosphene's CLI queues through the local panel and applies its model, license, memory, and image-size checks. The scheduler holds AI Studio's shared GPU lock until the job finishes and files are fetched. Give every run a new output directory. For character editing with a reference image, use Phosphene's supported `POST /image/generate` JSON endpoint with `engine_override: "flux3_distilled_q4"`, `refs: ["/absolute/path/to/reference.png"]`, the selected small `aspect`, and a stable seed. Resolve the API URL from `/agents/info`, and send the JSON through the installed `agents/phosphene_client.py` request method with `json_body=payload`; run the synchronous request through the same shared scheduler. The endpoint returns candidate `png_path` values and writes Phosphene metadata sidecars. Copy the PNG and sidecar into a new AI Studio output folder without overwriting existing files. On a 24 GB Mac, provide at most one reference.
+Add `--reference /absolute/path/to/reviewed.png` for reference-conditioned
+art; omit it for text-to-image. Use a fresh output directory for every job.
+Add `--dry-run` to inspect the request and live capability without submitting.
+The client preserves the provider job receipt, verifies the engine, checks
+reference use when requested, validates PNG dimensions and saves provenance.
 
-Reference-edit request body:
-
-```json
-{
-  "prompt": "Preserve the reference character's face, hairstyle, outfit, proportions, and palette. Show a full-body neutral side-view pose on a plain background.",
-  "n": 1,
-  "aspect": "9:16s",
-  "engine_override": "flux3_distilled_q4",
-  "refs": ["/absolute/path/to/approved-character-reference.png"],
-  "seed": 41
-}
-```
-
-If Phosphene returns `451 licence_required`, ask the user to review and accept the FLUX Kommunity License in Phosphene. Do not accept it on the user's behalf.
-
-If Phosphene is unavailable, do not silently switch models. The separate MFLUX client remains available for an explicitly chosen fallback: `~/AIStudio/tools/mflux-client/src/mflux_client.py`. It defaults to FLUX.2 Klein 4B and supports its own prompt, seed, dimensions, reference-image, and quantization options. Read `tools/mflux-client/README.md` before using that path and record the actual model in the output metadata.
+If Phosphene returns a license-required error, ask the user to review and
+accept the FLUX Kommunity License in Phosphene; never accept it on their behalf.
+If the engine is unavailable, report the blocker; do not silently switch models.
 
 ## Art direction and validation
 

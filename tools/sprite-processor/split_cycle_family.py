@@ -19,8 +19,33 @@ def lock_open(frames,pose,palette):
     if report['status']!='APPLIED':raise ValueError('Incompatible endpoint: '+str(report))
     return result,report
 
-def split_family(source,output,start,end,clip_prefix="walk"):
+def sequence_preview(folder):
+    """Render exact start, three cycles, stop from exported RGBA atlas cells."""
+    report=json.loads((folder/'family_manifest.json').read_text())
+    source=json.loads((Path(report['source'])/'manifest.json').read_text())
+    palette=[(0,255,0)]+[tuple(c) for c in source['palette']['colors']]
+    clips={}
+    for name,meta in report['clips'].items():
+        w,h=meta['cell_size'];cols=meta['columns']
+        atlas=Image.open(folder/name/'sheet_rgba.png').convert('RGBA')
+        clips[name.rsplit('_',1)[1]]=[np.asarray(atlas.crop(((i%cols)*w,(i//cols)*h,(i%cols+1)*w,(i//cols+1)*h))).copy() for i in range(meta['frame_count'])]
+    frames=clips['start']+clips['loop'][1:]+clips['loop']*2+clips['stop']
+    gifs=[]
+    for frame in frames:
+        rgb=frame[:,:,:3].copy();rgb[frame[:,:,3]==0]=[0,255,0]
+        gifs.append(indexed_gif_frame(rgb,palette))
+    import os,tempfile
+    with tempfile.NamedTemporaryFile(suffix='.gif',dir=folder,delete=False) as f:tmp=Path(f.name)
+    try:
+        gifs[0].save(tmp,save_all=True,append_images=gifs[1:],duration=gif_delays([1/report['fps']]*len(gifs)),disposal=2,optimize=False,loop=0)
+        os.replace(tmp,folder/'sequence_preview.gif')
+    finally:tmp.unlink(missing_ok=True)
+
+def split_family(source,output,start,end,clip_prefix="walk",registered_frames=None):
     m,frames=read_asset(source); a=m['animation']; fps=a['fps']; palette=m['palette']['colors']; w,h=a['cell_size'];cols=a['columns']
+    if registered_frames is not None:
+        if len(registered_frames)!=len(frames) or any(a.shape!=b.shape for a,b in zip(registered_frames,frames)):raise ValueError('Registered frame sequence mismatch')
+        frames=registered_frames
     if m.get('loop_selection',{}).get('terminal_excluded'):raise ValueError('Use the full untrimmed registered source')
     if not 1<=start<end<len(frames)-1 or end-start<3:raise ValueError('Invalid interior cycle')
     loop=frames[start:end]; entry=frames[start]; neutral=frames[0]
@@ -45,7 +70,7 @@ def split_family(source,output,start,end,clip_prefix="walk"):
         meta={'id':name,'loop':looped,'fps':fps,'frame_count':len(fs),'columns':cols,'rows':rows,'cell_size':[w,h],'anchor':report['anchor'],'source_sample_positions':indices,'source_frame_indices':[a['frames'][i]['source_index'] for i in indices],'frame_sha256':[hashlib.sha256(f.tobytes()).hexdigest() for f in fs],'review_status':'REVIEW_REQUIRED','production_approval':False}
         (p/'manifest.json').write_text(json.dumps(meta,indent=2));report['clips'][name]=meta
     report['boundary_checks']={'start_to_loop_exact':np.array_equal(specs[0][1][-1],loop[0]),'loop_entry_to_stop_exact':np.array_equal(loop[0],stop[0]),'stop_to_neutral_exact':np.array_equal(stop[-1],neutral)}
-    (output/'family_manifest.json').write_text(json.dumps(report,indent=2));return report
+    (output/'family_manifest.json').write_text(json.dumps(report,indent=2));sequence_preview(output);return report
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('output',type=Path);p.add_argument('--start',type=int,required=True);p.add_argument('--end-exclusive',type=int,required=True);a=p.parse_args();r=split_family(a.source,a.output,a.start,a.end_exclusive);print(json.dumps(r['boundary_checks'],indent=2))

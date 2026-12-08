@@ -93,11 +93,14 @@ class PhospheneClient:
                 job=next((j for j in state.get('queue',[]) if j.get('id')==job_id),None)
             if job and job.get('status') in TERMINAL: return job
             self.sleep(self.poll_interval)
-        self.cancel(job_id)
+        terminal=self.cancel(job_id)
+        if terminal and terminal.get('status')=='done': return terminal
         raise ClientError(f'Timed out polling {job_id}; stop requested, continuing to hold scheduler lock until the server reports terminal status.')
     def cancel(self,job_id):
         try:
             state=self.status()
+            terminal=next((j for j in state.get('history',[]) if j.get('id')==job_id and j.get('status') in TERMINAL),None)
+            if terminal: return terminal
             if any(j.get('id')==job_id for j in (state.get('queue') or [])):
                 self.request('/queue/remove',{'id':job_id})
             else: self.request('/stop?id='+urllib.parse.quote(job_id,safe=''))
@@ -115,7 +118,7 @@ class PhospheneClient:
             job=state.get('current') or {}
             if job.get('id')!=job_id:
                 hist=next((j for j in state.get('history',[]) if j.get('id')==job_id),None)
-                if hist and hist.get('status') in TERMINAL: return
+                if hist and hist.get('status') in TERMINAL: return hist
                 if not state.get('current') and not any(j.get('id')==job_id for j in state.get('queue',[])): return
             self.sleep(self.poll_interval)
     def download(self, server_path, target):
@@ -138,6 +141,27 @@ def validate(path,ffprobe='ffprobe'):
     if not any(s.get('codec_type')=='video' for s in info.get('streams',[])): raise ClientError('Downloaded file has no video stream.')
     return info
 
+def video_only_export(path,ffprobe='ffprobe',ffmpeg='ffmpeg'):
+    """Keep the original video packets; never re-encode or retain audio."""
+    import os
+    import tempfile
+    original=validate(path,ffprobe)
+    if all(s.get('codec_type')=='video' for s in original.get('streams',[])):
+        return original,False
+    with tempfile.NamedTemporaryFile(dir=path.parent,suffix='.mp4',delete=False) as f:
+        temp=Path(f.name)
+    try:
+        subprocess.run([ffmpeg,'-nostdin','-v','error','-y','-i',str(path),'-map','0:v:0','-c:v','copy','-an','-sn','-dn',str(temp)],capture_output=True,text=True,timeout=120,check=True)
+        result=validate(temp,ffprobe)
+        if any(s.get('codec_type')!='video' for s in result.get('streams',[])):
+            raise ClientError('Video-only export contains non-video streams.')
+        os.replace(temp,path)
+        return result,True
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ClientError('Video-only remux failed: '+str(exc)) from exc
+    finally:
+        temp.unlink(missing_ok=True)
+
 def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
     client=client or PhospheneClient(timeout=args.job_timeout,poll_interval=args.poll_interval)
     output_dir=Path(output_dir).expanduser(); output_dir.mkdir(parents=True,exist_ok=True)
@@ -151,13 +175,18 @@ def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
         old[sig]=signal.signal(sig,handler)
     started=time.monotonic(); job_id=None
     try:
-        job_id=client.submit(args); job=client.wait(job_id,interrupted)
+        job_id=client.submit(args)
+        receipt=os.environ.get('PHOSPHENE_JOB_RECEIPT')
+        if receipt:
+            p=Path(receipt); temp=p.with_suffix('.tmp'); temp.write_text(json.dumps({'job_id':job_id,'engine':args.engine,'mode':args.mode,'seed':args.seed,'prompt':args.prompt},indent=2)); os.replace(temp,p)
+        job=client.wait(job_id,interrupted)
         if job.get('status')!='done': raise ClientError(f"Render {job_id} ended with {job.get('status')}: {job.get('error') or job.get('stopped_reason')}")
         server_path=job.get('output_path')
         if not server_path: raise ClientError('Completed job did not report output_path.')
         client.download(server_path,video)
-        probe=validate(video,ffprobe)
-        metadata={'job_id':job_id,'engine':'Hailuo H3' if args.engine=='h3' else 'LTX-2.5','provider':'Phosphene','mode':args.mode,'prompt':args.prompt,'quality':args.h3_quality if args.engine=='h3' else args.quality,'length':args.h3_length if args.engine=='h3' else None,'width':args.width,'height':args.height,'frames':args.frames,'frame_rate':24,'seed':args.seed if args.seed is not None else -1,'input_image':str(Path(args.image).expanduser().resolve()) if args.image else None,'start_image':str(Path(args.start_image).expanduser().resolve()) if args.start_image else None,'end_image':str(Path(args.end_image).expanduser().resolve()) if args.end_image else None,'server_output_path':server_path,'render_elapsed_sec':job.get('elapsed_sec'),'client_elapsed_sec':round(time.monotonic()-started,2),'completed_at':datetime.now(timezone.utc).isoformat(),'ffprobe':probe}
+        video_only=bool(getattr(args,'video_only',False))
+        probe,remuxed=video_only_export(video,ffprobe) if video_only else (validate(video,ffprobe),False)
+        metadata={'job_id':job_id,'engine':'Hailuo H3' if args.engine=='h3' else 'LTX-2.5','provider':'Phosphene','mode':args.mode,'prompt':args.prompt,'quality':args.h3_quality if args.engine=='h3' else args.quality,'length':args.h3_length if args.engine=='h3' else None,'width':args.width,'height':args.height,'frames':args.frames,'frame_rate':24,'seed':args.seed if args.seed is not None else -1,'input_image':str(Path(args.image).expanduser().resolve()) if args.image else None,'start_image':str(Path(args.start_image).expanduser().resolve()) if args.start_image else None,'end_image':str(Path(args.end_image).expanduser().resolve()) if args.end_image else None,'server_output_path':server_path,'render_elapsed_sec':job.get('elapsed_sec'),'client_elapsed_sec':round(time.monotonic()-started,2),'completed_at':datetime.now(timezone.utc).isoformat(),'ffprobe':probe,'audio_policy':'video_only_export' if video_only else 'provider_default','audio_generation_disabled':False if video_only else None,'audio_streams_present':any(s.get('codec_type')=='audio' for s in probe.get('streams',[])),'video_stream_copied':remuxed}
         with sidecar.open('x') as f: json.dump(metadata,f,indent=2)
         return video,sidecar,metadata
     except Exception:
@@ -169,7 +198,7 @@ def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
         for sig,h in old.items(): signal.signal(sig,h)
 
 def parser():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--engine',choices=['ltx','h3'],default='ltx'); p.add_argument('--mode',choices=['t2v','i2v','keyframe'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--h3-quality',choices=['ultra_draft','fast_draft','draft','standard','high','best','fast_hd'],default='draft'); p.add_argument('--h3-length',choices=['3s','5s','10s','10s_dense','15s'],default='3s'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--start-image'); p.add_argument('--end-image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--dry-run',action='store_true'); return p
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--engine',choices=['ltx','h3'],default='ltx'); p.add_argument('--mode',choices=['t2v','i2v','keyframe'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--h3-quality',choices=['ultra_draft','fast_draft','draft','standard','high','best','fast_hd'],default='draft'); p.add_argument('--h3-length',choices=['3s','5s','10s','10s_dense','15s'],default='3s'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--start-image'); p.add_argument('--end-image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--video-only',action='store_true',help='Export video packets only; provider may still synthesize audio internally'); p.add_argument('--dry-run',action='store_true'); return p
 
 def main(argv=None):
     args=parser().parse_args(argv)

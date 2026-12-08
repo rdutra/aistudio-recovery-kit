@@ -57,8 +57,13 @@ class ClientTests(unittest.TestCase):
             "http://127.0.0.1:8001/release_task",
             headers={}, timeout=30.0,
             json={"prompt": "soft ambient piano", "audio_duration": 12,
-                  "task_type": "text2music", "audio_format": "mp3"},
+                  "task_type": "text2music", "audio_format": "mp3", "thinking": False},
         )
+
+    def test_submit_preserves_enabled_thinking(self):
+        self.session.post.return_value = response({"data": {"task_id": "thinking-task"}, "code": 200})
+        self.assertEqual("thinking-task", self.client.submit("ambient music", 10, thinking=True))
+        self.assertTrue(self.session.post.call_args.kwargs["json"]["thinking"])
 
     def test_generation_failure_is_reported(self):
         self.session.post.side_effect = [
