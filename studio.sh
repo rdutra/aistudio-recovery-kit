@@ -17,8 +17,9 @@ owned_pid() {
   printf '%s\n' "$pid"
 }
 case "${1:-status}" in
+  worker-start|worker-stop|worker-status|worker-logs) exec "$ROOT/studio-worker.sh" "${1#worker-}" ;;
   start)
-    if pid="$(owned_pid)"; then echo "AIStudio already running (PID $pid); $URL"; exit 0; fi
+    if pid="$(owned_pid)"; then echo "AIStudio already running (PID $pid); $URL"; "$ROOT/studio-worker.sh" start; exit 0; fi
     [[ -x "$PY" && -f "$ROOT/web/frontend/dist/index.html" ]] || { echo "Run ./install.sh --web-only first." >&2; exit 1; }
     if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then echo "Port $PORT already in use." >&2; exit 1; fi
     mkdir -p "$STATE"
@@ -28,7 +29,7 @@ case "${1:-status}" in
     pid=$!
     echo "$pid" > "$PIDFILE"
     for _ in {1..30}; do
-      if curl -fsS --max-time 1 "$URL/api/projects" >/dev/null 2>&1; then echo "AIStudio running at $URL (PID $pid)"; exit 0; fi
+      if curl -fsS --max-time 1 "$URL/api/projects" >/dev/null 2>&1; then echo "AIStudio running at $URL (PID $pid)"; "$ROOT/studio-worker.sh" start; exit 0; fi
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.3
     done
@@ -57,5 +58,5 @@ case "${1:-status}" in
     ;;
   logs) [[ -f "$STATE/web.log" ]] && tail -n 100 "$STATE/web.log" || echo "No web log yet" ;;
   open) open "$URL" ;;
-  *) echo "Usage: ./studio.sh {start|stop|status|logs|open}" >&2; exit 2 ;;
+  *) echo "Usage: ./studio.sh {start|stop|status|logs|open|worker-start|worker-stop|worker-status|worker-logs}" >&2; exit 2 ;;
 esac

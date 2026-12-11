@@ -1,4 +1,4 @@
-"""Local-only, game-neutral AIStudio control center (monitoring milestone)."""
+"""Local-only, game-neutral AIStudio control center and managed queue."""
 from __future__ import annotations
 
 import fcntl
@@ -32,7 +32,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.2.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -314,6 +314,72 @@ def skill(name: str):
     p = safe_file(SKILLS.resolve(), f"{name}/SKILL.md", {".md"})
     return {"name":name,"markdown":p.read_text(encoding="utf-8")[:150000]}
 
+
+
+
+# Persistent studio queue is separate from the upstream engine queue.
+from studio_jobs import Store, Submit, Reorder, Review, Resume
+
+def studio_store():
+    return Store(ROOT, STATE)
+
+@app.get("/api/queue")
+def studio_queue():
+    return studio_store().listing()
+
+@app.post("/api/queue/submit", status_code=201)
+def submit_studio_job(payload: Submit):
+    return studio_store().submit(payload)
+
+@app.post("/api/queue/reorder")
+def reorder_studio_queue(payload: Reorder):
+    return studio_store().reorder(payload.ids)
+
+@app.post("/api/queue/pause")
+def pause_studio_queue():
+    return studio_store().pause()
+
+@app.post("/api/queue/resume")
+def resume_studio_queue(payload: Resume):
+    return studio_store().resume(payload.reconciled)
+
+@app.post("/api/queue/{job_id}/cancel")
+def cancel_studio_job(job_id: str):
+    return studio_store().cancel(job_id)
+
+@app.post("/api/queue/{job_id}/retry", status_code=201)
+def retry_studio_job(job_id: str):
+    return studio_store().retry(job_id)
+
+@app.post("/api/queue/{job_id}/review")
+def review_studio_job(job_id: str, payload: Review):
+    return studio_store().review(job_id,payload)
+
+@app.get("/api/queue/{job_id}/events")
+def studio_job_events(job_id: str):
+    return studio_store().events(job_id)
+
+@app.get("/api/queue/{job_id}/log")
+def studio_job_log(job_id: str):
+    store=studio_store()
+    store.get(job_id)
+    p=store.output_dir(job_id)/"attempt.log"
+    if not p.is_file() or p.is_symlink():return {"log":""}
+    with p.open("rb") as f:
+        f.seek(max(0,p.stat().st_size-32768))
+        text=f.read(32768).decode(errors="replace")
+    text=re.sub(r"(?i)Bearer\s+\S+","Bearer [redacted]",text)
+    text=re.sub(r"(?i)(api[_-]?key|access[_-]?token|password|secret)([\s:=]+)\S+",r"\1\2[redacted]",text)
+    return {"log":text}
+
+@app.get("/api/queue/{job_id}/media")
+def studio_job_media(job_id: str, path: str):
+    store=studio_store()
+    job=store.get(job_id)
+    if not any(a["path"]==path for a in job["artifacts"] or []):
+        raise HTTPException(404,"Candidate media not found")
+    p=safe_file(store.output_dir(job_id).resolve(),path,MEDIA)
+    return FileResponse(p,media_type=MEDIA[p.suffix.lower()])
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

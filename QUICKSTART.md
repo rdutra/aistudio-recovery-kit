@@ -37,8 +37,9 @@ Run `codex` once and sign in with your ChatGPT account. If you use the ChatGPT d
 The full installer also builds the web interface. Start it with `./studio.sh start`
 and open `http://127.0.0.1:8420` (or `./studio.sh open`). Use
 `./install.sh --web-only` to update just the web dependencies and frontend after
-stopping the web server. The current version monitors existing engines and assets;
-it does not launch generation jobs.
+stopping the web server. The Studio queue supports generation submissions, reordering, cancellation, retries
+and revision-bound review. The new queue starts paused; resume it explicitly.
+Existing external engine jobs are monitored separately.
 
 ## 3. Install the models
 

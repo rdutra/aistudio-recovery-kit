@@ -43,8 +43,9 @@ See [QUICKSTART.md](QUICKSTART.md) for the full factory-reset procedure.
 The local Vue + FastAPI application provides live engine and resource monitoring,
 registered project directories, searchable media previews, adjacent manifest/QC
 summaries, and inspection of versioned agent skills. The project registry uses
-SQLite under the ignored `.studio/` directory. The UI is intentionally monitoring-only
-for engine jobs; the persistent studio queue and generation submission are future work.
+SQLite under the ignored `.studio/` directory. The studio queue supports typed generation submissions, reordering, cancellation,
+immutable retries and human review of completed candidates. Engine jobs launched
+outside the studio remain monitoring-only.
 
 The full installer builds the UI. To add/update just the web application:
 
@@ -59,7 +60,9 @@ The full installer builds the UI. To add/update just the web application:
 
 Default URL: http://127.0.0.1:8420. The server binds only to loopback; LAN access
 is not supported. Stop the web server before rebuilding it, then restart.
-Stopping the web server does not stop generation services or their jobs. See
+Stopping the web server does not stop the independent studio worker or generation
+services. Use `./studio.sh worker-status` or `./studio.sh worker-stop` (drains active
+work safely). The queue initially starts paused; enable it from Studio queue. See
 [web/README.md](web/README.md) for the API, tests and architecture boundaries.
 
 ## 2. Start and inspect the services
