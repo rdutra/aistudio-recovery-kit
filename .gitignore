@@ -30,11 +30,13 @@ backups/
 /tools/game-animation/operations_dashboard.py
 /tools/game-animation/import_linda_r003.py
 /tools/game-animation/import_linda_r004.py
+/tools/game-animation/migrate_linda_*.py
 /tools/game-animation/tests/test_animation_review.py
 /tools/game-animation/tests/test_owner_review.py
 /tools/game-animation/tests/test_pipeline_ctl.py
 /tools/game-animation/tests/test_queue_overview.py
 /tools/game-animation/tests/test_unattended_anthropos.py
+/tools/game-animation/tests/test_generation_policy_integration.py
 /tools/game-animation/tests/test_operations_dashboard.py
 /docs/phosphene-sprite-pipeline-v0.1.md
 /tools/game-animation/LOCAL_PROJECT_RUNBOOK.md
