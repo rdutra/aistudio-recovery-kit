@@ -32,7 +32,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.3.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.4.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -427,6 +427,72 @@ def engines():return engine_services.status(studio_store())
 def engine_action(engine:str,payload:EngineAction):
     try:return engine_services.action(studio_store(),engine,payload.operation)
     except (ValueError,OSError) as exc:raise HTTPException(409,str(exc)[:400])
+
+import validation_workspace as validation
+from fastapi.responses import PlainTextResponse
+class ValidationDecision(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    id:str=Field(min_length=1,max_length=200)
+    digest:str=Field(pattern="^[0-9a-f]{64}$")
+    decision:Literal["approve","reject"]
+    notes:str=Field(default="",max_length=1800)
+    pin:str=Field(min_length=4,max_length=8)
+class ValidationDiagnostics(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    pin:str=Field(min_length=4,max_length=8)
+
+def validation_call(fn,*args):
+    import subprocess
+    try:return fn(*args)
+    except LookupError as exc:raise HTTPException(404,str(exc))
+    except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError) as exc:raise HTTPException(409,str(exc)[:500])
+
+@app.get("/api/validation/sources")
+def validation_sources():return validation_call(validation.sources,STATE)
+
+@app.get("/api/validation/{source}/catalog")
+def validation_catalog(source:str):return validation_call(validation.catalog,STATE,source)
+
+@app.get("/api/validation/{source}/detail")
+def validation_detail(source:str,item:str=Query(...,max_length=200)):
+    return validation_call(validation.detail,STATE,source,item,OUTPUTS)
+
+@app.post("/api/validation/{source}/decision")
+def validation_decision(source:str,payload:ValidationDecision):
+    return validation_call(validation.decision,STATE,source,payload.model_dump())
+
+@app.get("/api/validation/{source}/report")
+def validation_report(source:str,item:str=Query(...,max_length=200),path:str=Query(...,max_length=4096),digest:str=Query(...,pattern="^[0-9a-f]{64}$")):
+    c=validation_call(validation.detail,STATE,source,item,OUTPUTS)
+    if c["digest"]!=digest:raise HTTPException(409,"Review changed; refresh")
+    a=next((a for a in c["assets"] if a["path"]==path and a["role"]=="report"),None)
+    if not a:raise HTTPException(404,"Report not part of this review")
+    p=safe_file(OUTPUTS.resolve(),path,{".json"})
+    if p.stat().st_size>2*1024*1024:raise HTTPException(413,"Report exceeds inspection limit")
+    from studio_jobs import sha
+    if sha(p)!=a["sha256"]:raise HTTPException(409,"Report changed; refresh review")
+    # Return data as text, never active HTML. Redact known secret-looking keys.
+    def clean(value):
+        if isinstance(value,dict):return {k:("[redacted]" if re.search(r"(?i)(api[_-]?key|access[_-]?token|password|secret|authorization|review[_-]?pin|csrf)",k) else clean(v)) for k,v in value.items()}
+        if isinstance(value,list):return [clean(v) for v in value]
+        return value
+    try:return PlainTextResponse(json.dumps(clean(json.loads(p.read_text())),indent=2,ensure_ascii=False))
+    except (ValueError,OSError):raise HTTPException(409,"Report unavailable")
+
+@app.get("/api/validation-media")
+def validation_media(path:str=Query(...,max_length=4096),sha256:str=Query(...,pattern="^[0-9a-f]{64}$")):
+    from studio_jobs import sha
+    p=safe_file(OUTPUTS.resolve(),path,MEDIA)
+    if sha(p)!=sha256:raise HTTPException(409,"Preview changed; refresh review")
+    return FileResponse(p,media_type=MEDIA[p.suffix.lower()])
+
+@app.get("/api/validation/{source}/operations")
+def validation_operations(source:str):return validation_call(validation.operations,STATE,source)
+
+@app.post("/api/validation/{source}/operations")
+def validation_operations_logs(source:str,payload:ValidationDiagnostics):
+    return validation_call(validation.operations,STATE,source,payload.pin)
+
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

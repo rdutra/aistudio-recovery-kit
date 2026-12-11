@@ -247,3 +247,8 @@ before a factory reset.
 Never commit model caches, authentication state, local secrets, generated
 media or personal machine configuration. Synthetic test fixtures under
 `tests/fixtures/` are intentionally versioned.
+
+The **Review & Validation** workspace provides native production playback,
+pose-pair review, evidence inspection, managed candidate approvals and source
+diagnostics without depending on a separate review HTTP server. See
+[web/README.md](web/README.md) for the adapter contract and review boundaries.

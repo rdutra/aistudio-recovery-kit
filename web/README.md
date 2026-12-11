@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.3
+# AIStudio Control Center — v0.4
 
 Game-neutral, local-only Vue 3/TypeScript + FastAPI interface. SQLite persists
 projects, studio attempts, queue order, events and review decisions. A separate
@@ -203,3 +203,49 @@ requests into the same global dispatch queue. A disabled or unavailable head
 job waits until its engine is enabled or the job is moved down/cancelled. No
 arbitrary process start or signal operation is exposed. The current resource
 gate still requires valid Phosphene telemetry, including for audio jobs.
+
+
+## Review & Validation workspace
+
+The dedicated Vue workspace includes production review, managed studio candidates,
+and source operations/diagnostics. A trusted, locally configured adapter reads
+the source catalog and returns structured review evidence; the browser does not
+load or proxy the old review HTTP server.
+
+Register a `validation_adapter` Python filename alongside the source's existing
+registration in `.studio/external-queues.json`. The script must be located under
+`.studio/adapters/`. It receives a JSON object on stdin, and emits a JSON object
+with `ok: true` (or `ok: false, error: ...`). Supported actions:
+
+- `catalog`: `items` with stable ID, title, type, group, status, revision, owner,
+  note, `reviewable` and `has_evidence`. Includes historical and blocked entries.
+- `detail`: `id`; returns `item` with metadata, history, review mode, SHA-256
+  digest and evidence assets (relative path under outputs, label, role, SHA-256).
+- `decision`: `id`, digest, approve/reject, notes, PIN. Adapter must validate the
+  existing authorization and exact current evidence before applying its native
+  revision-bound decision. The PIN is not stored by the studio.
+- `operations`: optional PIN; return native diagnostic snapshot, redacted logs
+  only when the PIN is valid. Unified queue remains authoritative for dispatch.
+
+Media reads verify the supplied hash; report reads require membership in the
+current evidence bundle and matching digest. JSON is displayed as text with
+secret-key redaction. The UI exposes individual and continuous GIF playback
+with restart, atlases, contact sheets, canonical references, pose decisions,
+technical/semantic reports and original decision history. Decisions do not
+publish assets or bypass technical gates. Already-decided revisions are
+read-only. Standalone blocked poses are inspectable but not approvable unless
+registered as explicit reviewable pairs. Pose-pair approval uses the original
+endpoint ledger and acquires the dispatch/controller locks before adopting
+registered endpoints. Deferred motions still require explicit activation.
+
+Ambient contact-sheet decisions are separate evidence-only records, not playback
+certification or production approval; the game-specific adapter stores those
+in a separate revision-bound evidence ledger. Approved-but-unclosed loops remain
+visible as technical work. The adapter does not start a render or automatically
+resolve technical failures. The existing original production owner review
+ledger remains the source of truth for animation corrections and approvals.
+
+The legacy loopback/LAN review servers can be retained during acceptance testing.
+The new workspace runs entirely on port 8420 without either server, but it is
+localhost-only; LAN review access is not migrated. Local adapter configuration
+and game-specific review code are deliberately outside the portable repository.
