@@ -105,7 +105,7 @@ class QueueTests(unittest.TestCase):
             self.assertIn("/queue/remove",req.call_args.args[0]);self.assertEqual(req.call_args.args[1],b"id=owned")
             req.reset_mock();self.assertEqual(worker.cancel_provider("missing"),"unknown");req.assert_not_called()
         with patch.object(worker,"ph_state",return_value={"current":{"id":"owned"}}),patch.object(worker,"request") as req:
-            self.assertEqual(worker.cancel_provider("owned"),"current");self.assertIn("/stop?id=owned",req.call_args.args[0])
+            self.assertEqual(worker.cancel_provider("owned"),"current");self.assertIn("/stop?id=owned",req.call_args.args[0]);self.assertEqual(req.call_args.args[1],b"")
     def test_worker_success_and_ambiguous_failure(self):
         a=self.submit();j=a["id"];self.post("/resume");row=self.store.claim(j)
         out=self.store.output_dir(j);out.mkdir(parents=True);(out/"candidate.png").write_bytes(b"image")

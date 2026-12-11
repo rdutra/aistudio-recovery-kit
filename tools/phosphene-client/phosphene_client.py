@@ -103,7 +103,7 @@ class PhospheneClient:
             if terminal: return terminal
             if any(j.get('id')==job_id for j in (state.get('queue') or [])):
                 self.request('/queue/remove',{'id':job_id})
-            else: self.request('/stop?id='+urllib.parse.quote(job_id,safe=''))
+            else: self.request('/stop?id='+urllib.parse.quote(job_id,safe=''),{})
         except ClientError:
             # A timeout or stale response is ambiguous; status confirmation below
             # is authoritative. Keep the scheduler process alive meanwhile.

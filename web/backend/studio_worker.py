@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 from urllib.error import URLError
 from studio_jobs import Store, sha, MEDIA
+from external_queues import dispatch_hold
 
 ROOT=Path(__file__).resolve().parents[2]
 STATE=Path(os.environ.get("AISTUDIO_STATE_DIR",str(ROOT/".studio"))).resolve()
@@ -59,6 +60,8 @@ def ace_busy(stats):
     return bool(d["queue_size"] or any(jobs.get(k,0) for k in ("queued","running","pending","processing")))
 
 def gate(store,row):
+    external=dispatch_hold(store.state)
+    if external:return external
     if shutil.disk_usage(store.root).free<30*2**30:return "Disk reserve below 30 GiB"
     if not scheduler_free(store.root):return "Waiting for the shared GPU scheduler"
     state=ph_state()
@@ -130,7 +133,7 @@ def cancel_provider(j):
     state=ph_state()
     phase=provider_state(j,state)
     if phase=="queued":request(PH+"/queue/remove",urlencode({"id":j}).encode(),{"Content-Type":"application/x-www-form-urlencoded"})
-    elif phase=="current":request(PH+"/stop?"+urlencode({"id":j}))
+    elif phase=="current":request(PH+"/stop?"+urlencode({"id":j}),b"")
     return phase
 
 def safe_result(store,row,out,code):
@@ -165,7 +168,7 @@ def safe_result(store,row,out,code):
             store.finish(j,"failed","Technical QC did not pass; candidate retained",items,digest,qa or "BLOCKED");return
     store.finish(j,"review","Candidate ready for human review; not published",items,digest,qa)
 
-def run_attempt(store,row,lockfd):
+def run_attempt(store,row,lockfd,dispatchfd=None):
     j=row["id"];out=store.output_dir(j)
     launched=False;proc=None
     try:
@@ -179,7 +182,7 @@ def run_attempt(store,row,lockfd):
         # Passing worker lock to child prevents a replacement worker from
         # claiming work while an orphaned direct child is still alive.
         with (out/"attempt.log").open("xb") as log:
-            proc=subprocess.Popen(cmd,cwd=store.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(lockfd,))
+            proc=subprocess.Popen(cmd,cwd=store.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(lockfd,) if dispatchfd is None else (lockfd,dispatchfd))
             launched=True;last_cancel=0
             while proc.poll() is None:
                 current=store.get(j)
@@ -214,11 +217,14 @@ def main():
             while not STOP:
                 row=store.peek()
                 if row is None:store.heartbeat("Paused or queue empty");time.sleep(2);continue
-                reason=gate(store,row)
-                if reason:store.heartbeat(reason);time.sleep(5);continue
-                if STOP:break
-                claimed=store.claim(row["id"])
-                if claimed:run_attempt(store,claimed,lock.fileno())
+                with (STATE/"dispatch.lock").open("a+") as dispatch:
+                    try:fcntl.flock(dispatch,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:store.heartbeat("Waiting for external production dispatch lease");time.sleep(3);continue
+                    reason=gate(store,row)
+                    if reason:store.heartbeat(reason);time.sleep(3);continue
+                    if STOP:break
+                    claimed=store.claim(row["id"])
+                    if claimed:run_attempt(store,claimed,lock.fileno(),dispatch.fileno())
         finally:store.heartbeat("Worker stopped")
 
 if __name__=="__main__":main()

@@ -62,9 +62,9 @@ Active music/SFX cancellation is cooperative: the operation drains and its resul
 is excluded from approval. No guessed ACE-Step cancel endpoint or force-kill is
 used. A worker restart with unresolved active rows marks them interrupted and
 pauses the queue. The user must inspect previous work before acknowledging the
-hold. All new work still passes resource/provider checks. External engine jobs
-and game-specific controllers remain separate and cannot be reordered or stopped
-from the Studio queue.
+hold. All new work still passes resource/provider checks. External production controllers are integrated through the registered adapter
+protocol described below. Raw provider jobs without a verified controller
+receipt remain monitoring-only.
 
 ## Review and history
 
@@ -106,27 +106,58 @@ Next: richer animation forms, semantic-review integration, pagination and a
 shared MCP interface. Real GPU integration tests should run only when the existing
 production GPU workload is idle.
 
-## External production controllers
+## Integrated production controllers
 
-The Studio queue page also shows live Phosphene jobs and registered external
-controller snapshots, grouped separately from new studio attempts. An existing
-controller remains the authority for its execution order, retries and approvals;
-this integration does not import or resubmit its jobs. Controller and engine
-telemetry can describe the same render, not two distinct jobs.
+The Studio queue includes registered production controllers and managed studio
+attempts in one control surface. The original controller remains authoritative
+for its dependency phases, immutable revisions, recovery, correction budgets
+and review ledger. Existing jobs are not copied or submitted again.
 
-An operator can register a trusted local Python snapshot adapter in the ignored
-`.studio/adapters/` directory and list it in `.studio/external-queues.json`:
+The shared `.studio/dispatch.lock` lease covers a managed attempt or an
+integrated controller run. The studio worker also checks external controller
+snapshots before claiming work: running controllers, scheduled resumes, stale
+active rows and unavailable telemetry block dispatch. Pause an external
+controller at a safe boundary to hand execution to the enabled studio queue.
+Resume gives external production priority after any managed attempt drains.
+Controllers must acquire the same lease before dispatching work; integration
+with this contract is required to avoid races. The existing GPU scheduler
+continues to serialize GPU generation. Do not run unmanaged GPU jobs concurrently.
+
+Adapters are registered by the operator in ignored `.studio/adapters/` and
+`.studio/external-queues.json`. Example:
 
 ```json
-[{"id":"production","name":"Game production","adapter":"production.py","review_url":"http://127.0.0.1:8765/","operations_url":"http://127.0.0.1:8765/operations"}]
+[{"id":"production","name":"Game production","adapter":"production.py","actions":["pause","resume","reorder","hold","release","cancel_active","review"],"review_url":"http://127.0.0.1:8765/"}]
 ```
 
-The adapter prints a JSON object with `mode`, `running`, and an ordered `rows`
-array (each row has `id`, `group`, `status` and optional `owner`, `detail`,
-`generation_engine`, `actual_engine`). Optional `manifest` and `loaded_manifest`
-indicate whether controller reload is pending. The API allowlists fields and
-runs only explicitly registered local scripts, with a bounded timeout. There is
-no web endpoint for configuring or executing arbitrary adapters. Review and
-operations links must be loopback HTTP URLs. These adapters are read-only by
-convention and trusted by the machine owner; do not register untrusted scripts.
-Project-specific configuration is deliberately excluded from the portable repo.
+The trusted Python adapter prints a JSON snapshot with `mode`, `running`,
+`resume`, `rows`, and an opaque queue `token`. Rows provide `id`, `group`,
+`status`, `lane`, `actions`, and optional `owner`, `detail`, `generation_engine`,
+`actual_engine`, and `provider_job_id`. The action invocation is `<adapter> action`
+with a JSON payload on stdin. Only explicitly declared actions are exposed;
+mutation requests require the normal local application header. Adapter action
+responses use `{ "ok": true, "message": "..." }` or an error. The trusted
+adapter is responsible for authorization, state validation, safe action handling,
+and revision-bound review. A `candidate` read invocation for review-capable
+adapters returns a candidate identity/digest and bounded relative preview paths.
+The API validates preview paths under the shared outputs directory. PINs are
+passed only in the POST body and are not stored in studio state.
+
+`production_queue_controls.py` provides generic phase-aware reorder, hold and
+release helpers using an atomic sidecar in a controller's run directory.
+Controllers must adopt these controls at safe boundaries. Reorder validates the
+snapshot token and cannot cross a scheduling lane. Hold is reversible and
+preserves history; it is not a retry or deletion. The legacy controller adapter
+supports exact-receipt active cancellation by pausing production, holding the
+job, and requesting an ID-bound provider stop. Cancellation is not declared
+complete until the provider/controller confirms terminal state. Visual approval
+and rejection of supported playback candidates delegate to the original owner
+review ledger using its PIN, manifest digest and playback hashes; technical
+validation and publication gates remain unchanged. Special pose/ambient review
+and blocked recovery continue through the native review workflow.
+
+A single cross-source rank and a migration to one persistent job ledger are
+not implemented. This is a federated queue with serialized dispatch, preserving
+existing controller dependencies and historical state. The project-specific
+adapter and controller binding belong to local/game configuration, not the
+portable studio source. No HTTP endpoint registers arbitrary scripts.

@@ -381,11 +381,41 @@ def studio_job_media(job_id: str, path: str):
     p=safe_file(store.output_dir(job_id).resolve(),path,MEDIA)
     return FileResponse(p,media_type=MEDIA[p.suffix.lower()])
 
-from external_queues import snapshots as external_queue_snapshots
+from external_queues import snapshots as external_queue_snapshots, action as external_queue_action, candidate as external_queue_candidate
+from typing import Literal
+from pydantic import ConfigDict
+
+class ExternalAction(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    action:Literal["pause","resume","reorder","hold","release","cancel_active","review"]
+    token:str=Field(default="",max_length=128)
+    job_id:str|None=Field(default=None,max_length=200)
+    target_id:str|None=Field(default=None,max_length=200)
+    decision:Literal["approve","reject"]|None=None
+    notes:str=Field(default="",max_length=1800)
+    pin:str|None=Field(default=None,max_length=8)
+    digest:str=Field(default="",max_length=64)
 
 @app.get("/api/external-queues")
 def external_queues():
     return external_queue_snapshots(STATE)
+
+@app.post("/api/external-queues/{source}/action")
+def external_action(source:str,payload:ExternalAction):
+    import subprocess
+    try:return external_queue_action(STATE,source,payload.model_dump())
+    except LookupError as exc:raise HTTPException(404,str(exc))
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:raise HTTPException(409,str(exc)[:400])
+
+@app.get("/api/external-queues/{source}/candidate")
+def external_candidate(source:str,job_id:str=Query(...,max_length=200)):
+    import subprocess
+    try:
+        c=external_queue_candidate(STATE,source,job_id)
+        for p in c["previews"]:safe_file(OUTPUTS.resolve(),p["path"],MEDIA)
+        return c
+    except LookupError as exc:raise HTTPException(404,str(exc))
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:raise HTTPException(409,str(exc)[:400])
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

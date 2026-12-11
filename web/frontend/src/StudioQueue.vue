@@ -57,7 +57,7 @@ onUnmounted(()=>clearInterval(timer))
 <template>
 <div class="content studio-queue">
  <ExternalQueues :engine-jobs="engineJobs" :engine-reachable="engineReachable" />
- <section class="panel"><div class="section-head"><div><h3>New managed studio queue</h3><p class="muted small">Persistent queue · shared across projects · one managed job at a time</p></div><div class="row"><button class="secondary" @click="refresh">↻ Refresh</button><button v-if="data?.queue.paused" class="primary" :disabled="busy" @click="resume">Resume queue</button><button v-else class="secondary" :disabled="busy||!data" @click="mutate('/pause')">Pause queue</button></div></div>
+ <section class="panel"><div class="section-head"><div><h3>New managed studio queue</h3><p class="muted small">Persistent queue · shared across projects · waits for active production controllers</p></div><div class="row"><button class="secondary" @click="refresh">↻ Refresh</button><button v-if="data?.queue.paused" class="primary" :disabled="busy" @click="resume">Resume queue</button><button v-else class="secondary" :disabled="busy||!data" @click="mutate('/pause')">Pause queue</button></div></div>
  <div class="queue-summary"><span class="tag">{{data?.queue.paused?'Paused':'Enabled'}}</span><span class="tag">{{workerOnline?'Worker connected':'Worker unavailable'}}</span><span>{{queue.length}} queued</span><span>{{active.length}} active</span><span>{{reviewCount}} awaiting review</span></div>
  <p class="muted">{{data?.queue.worker_message||'Connecting to worker…'}}</p><p v-if="data?.queue.hold" class="alert queue-alert">{{data.queue.hold}}</p><p v-if="!workerOnline" class="muted small">Start the independent worker using ./studio.sh worker-start.</p>
  </section>
