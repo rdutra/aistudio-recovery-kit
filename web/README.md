@@ -105,3 +105,28 @@ are locked in `backend/requirements.lock` and `frontend/package-lock.json`.
 Next: richer animation forms, semantic-review integration, pagination and a
 shared MCP interface. Real GPU integration tests should run only when the existing
 production GPU workload is idle.
+
+## External production controllers
+
+The Studio queue page also shows live Phosphene jobs and registered external
+controller snapshots, grouped separately from new studio attempts. An existing
+controller remains the authority for its execution order, retries and approvals;
+this integration does not import or resubmit its jobs. Controller and engine
+telemetry can describe the same render, not two distinct jobs.
+
+An operator can register a trusted local Python snapshot adapter in the ignored
+`.studio/adapters/` directory and list it in `.studio/external-queues.json`:
+
+```json
+[{"id":"production","name":"Game production","adapter":"production.py","review_url":"http://127.0.0.1:8765/","operations_url":"http://127.0.0.1:8765/operations"}]
+```
+
+The adapter prints a JSON object with `mode`, `running`, and an ordered `rows`
+array (each row has `id`, `group`, `status` and optional `owner`, `detail`,
+`generation_engine`, `actual_engine`). Optional `manifest` and `loaded_manifest`
+indicate whether controller reload is pending. The API allowlists fields and
+runs only explicitly registered local scripts, with a bounded timeout. There is
+no web endpoint for configuring or executing arbitrary adapters. Review and
+operations links must be loopback HTTP URLs. These adapters are read-only by
+convention and trusted by the machine owner; do not register untrusted scripts.
+Project-specific configuration is deliberately excluded from the portable repo.

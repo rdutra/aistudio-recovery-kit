@@ -381,5 +381,11 @@ def studio_job_media(job_id: str, path: str):
     p=safe_file(store.output_dir(job_id).resolve(),path,MEDIA)
     return FileResponse(p,media_type=MEDIA[p.suffix.lower()])
 
+from external_queues import snapshots as external_queue_snapshots
+
+@app.get("/api/external-queues")
+def external_queues():
+    return external_queue_snapshots(STATE)
+
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
