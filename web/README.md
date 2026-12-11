@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.6.0
+# AIStudio Control Center — v0.6.1
 
 [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -167,7 +167,7 @@ review HTTP server is needed. It has three views:
   and sequences, restart/full-size previews, atlases, contact sheets,
   canonical poses, supported pose-pair decisions, technical/semantic
   reports, and revision history. Source decisions use the original
-  PIN-protected ledger. Already-decided revisions are read-only.
+  revision-bound ledger. Already-decided revisions are read-only.
   Blocked standalone poses are not automatically eligible for approval.
 - **Studio candidates:** direct jobs awaiting approval, including image,
   video, animation and audio media. Approval is bound to the artifact
@@ -175,8 +175,7 @@ review HTTP server is needed. It has three views:
   The preview inventory is capped at 40 selected media files; the
   artifact hash inventory includes all eligible media and JSON.
 - **Operations & diagnostics:** source controller state, resource and
-  budget telemetry and existing redacted logs when unlocked with the
-  owner PIN. Open `/#validation/operations` directly if desired.
+  budget telemetry and redacted logs, available directly on localhost. Open `/#validation/operations` directly if desired.
 
 Production evidence media are hash-verified; report reads require
 membership in the current evidence bundle and matching digest.

@@ -6,7 +6,7 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.6.0**, including the Animation Coverage Registry, engine-aware project onboarding, skill families,
+**Current release: v0.6.1**, including the Animation Coverage Registry, engine-aware project onboarding, skill families,
 the native Review & Validation workspace and queue engine/asset labels.
 
 - [Quickstart: install, restore and first job](QUICKSTART.md)

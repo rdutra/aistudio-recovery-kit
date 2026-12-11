@@ -22,7 +22,7 @@ class ValidationTests(TestCase):
         p=patch.multiple(app,ROOT=self.root,STATE=self.state,OUTPUTS=self.outputs);p.start();self.addCleanup(p.stop)
         self.client=TestClient(app.app,base_url="http://localhost");self.addCleanup(self.client.close)
     def write_adapter(self):
-        script="import sys,json\np=json.load(sys.stdin)\na=p['action']\nif a=='catalog':r={'ok':True,'items':"+repr([self.row])+"}\nelif a=='detail':r={'ok':True,'item':"+repr(self.item)+"}\nelif a=='decision':r={'ok':p['pin']=='12345678' and p['digest']=='"+self.item["digest"]+"','message':'recorded','error':'invalid or stale decision'}\nelse:r={'ok':True,'operations':{'logs_authorized':False}}\nprint(json.dumps(r))\n"
+        script="import sys,json\np=json.load(sys.stdin)\na=p['action']\nif a=='catalog':r={'ok':True,'items':"+repr([self.row])+"}\nelif a=='detail':r={'ok':True,'item':"+repr(self.item)+"}\nelif a=='decision':r={'ok':p['digest']=='"+self.item["digest"]+"','message':'recorded','error':'invalid or stale decision'}\nelse:r={'ok':True,'operations':{'logs_authorized':True,'logs':{'controller':['redacted diagnostic']}}}\nprint(json.dumps(r))\n"
         self.adapter.write_text(script)
     def test_catalog_detail_and_report(self):
         self.assertEqual(self.client.get("/api/validation/sources").json(),[{"id":"fixture","name":"fixture"}])
@@ -39,12 +39,19 @@ class ValidationTests(TestCase):
         self.png.write_bytes(b"changed")
         self.assertEqual(self.client.get("/api/validation-media",params=p).status_code,409)
     def test_decision_protection_and_stale_digest(self):
-        p={"id":"fixture","digest":"a"*64,"decision":"approve","notes":"","pin":"12345678"};url="/api/validation/fixture/decision"
+        p={"id":"fixture","digest":"a"*64,"decision":"approve","notes":""};url="/api/validation/fixture/decision"
         self.assertEqual(self.client.post(url,json=p).status_code,403)
         h={"X-AIStudio":"1"}
-        self.assertEqual(self.client.post(url,json={**p,"pin":"00000000"},headers=h).status_code,409)
+        self.assertEqual(self.client.post(url,json=p,headers={**h,"Origin":"http://untrusted.example"}).status_code,403)
+        self.assertEqual(self.client.post(url,json={**p,"pin":"obsolete"},headers=h).status_code,422)
         self.assertEqual(self.client.post(url,json={**p,"digest":"b"*64},headers=h).status_code,409)
         self.assertEqual(self.client.post(url,json=p,headers=h).json()["message"],"recorded")
+    def test_local_diagnostics_need_no_pin(self):
+        r=self.client.get("/api/validation/fixture/operations")
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["logs"]["controller"],["redacted diagnostic"])
+        self.assertEqual(self.client.post("/api/validation/fixture/operations",json={},headers={"X-AIStudio":"1"}).status_code,405)
+
     def test_path_escape_and_unregistered_source(self):
         self.item["assets"][0]["path"]="../outside.png";self.write_adapter()
         self.assertEqual(self.client.get("/api/validation/fixture/detail",params={"item":"fixture"}).status_code,409)

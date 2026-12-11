@@ -59,6 +59,6 @@ def decision(state,source,payload):
     d=invoke(state,source,{"action":"decision",**payload})
     return {"message":text(d.get("message"),500)}
 
-def operations(state,source,pin=None):
-    d=invoke(state,source,{"action":"operations","pin":pin})
+def operations(state,source):
+    d=invoke(state,source,{"action":"operations"})
     return d["operations"]

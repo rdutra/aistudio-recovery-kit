@@ -123,7 +123,7 @@ a new attempt, preserving previous artifacts; it does not change the prompt.
 
 Open **Review & Validation** to inspect generated candidates and their
 reports. Review supported project-specific animations and pose pairs using
-the project's existing owner PIN. Direct studio candidates have their own
+explicit revision-bound decisions (no PIN on localhost). Direct studio candidates have their own
 digest-bound approval record. Visual acceptance does not replace technical
 QA, semantic QA, loop checks, import or playtesting. Ambient effects belong
 in in-game validation, not isolated-texture approval.

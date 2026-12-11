@@ -71,6 +71,7 @@ def action(state,source,payload):
     entry=next((e for e in entries(state) if e["id"]==source),None)
     if not entry:raise LookupError("Unknown external queue")
     if entry.get("unified") is True and payload.get("action") not in ("review","cancel_active"):raise ValueError("Use the unified studio queue controls")
+    if payload.get("action")=="review" and entry.get("validation_adapter"):raise ValueError("Use the integrated Review & Validation workspace")
     if payload.get("action") not in ACTIONS or payload["action"] not in entry.get("actions",[]):raise ValueError("Controller does not support this action")
     result=invoke(state,entry,payload)
     if not isinstance(result,dict):raise ValueError("Invalid action response")

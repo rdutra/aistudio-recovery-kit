@@ -33,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.6.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.6.1", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -421,7 +421,6 @@ class ExternalAction(BaseModel):
     target_id:str|None=Field(default=None,max_length=200)
     decision:Literal["approve","reject"]|None=None
     notes:str=Field(default="",max_length=1800)
-    pin:str|None=Field(default=None,max_length=8)
     digest:str=Field(default="",max_length=64)
 
 @app.get("/api/external-queues")
@@ -464,10 +463,6 @@ class ValidationDecision(BaseModel):
     digest:str=Field(pattern="^[0-9a-f]{64}$")
     decision:Literal["approve","reject"]
     notes:str=Field(default="",max_length=1800)
-    pin:str=Field(min_length=4,max_length=8)
-class ValidationDiagnostics(BaseModel):
-    model_config=ConfigDict(extra="forbid")
-    pin:str=Field(min_length=4,max_length=8)
 
 def validation_call(fn,*args):
     import subprocess
@@ -517,9 +512,6 @@ def validation_media(path:str=Query(...,max_length=4096),sha256:str=Query(...,pa
 @app.get("/api/validation/{source}/operations")
 def validation_operations(source:str):return validation_call(validation.operations,STATE,source)
 
-@app.post("/api/validation/{source}/operations")
-def validation_operations_logs(source:str,payload:ValidationDiagnostics):
-    return validation_call(validation.operations,STATE,source,payload.pin)
 
 
 import coverage_registry as coverage

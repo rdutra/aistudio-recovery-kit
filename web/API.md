@@ -12,8 +12,7 @@ of truth for request schemas is `backend/app.py` and
 All mutations require `X-AIStudio: 1`; JSON bodies require
 `Content-Type: application/json`. Browser mutations with an Origin must
 match the request host. The header is a local request guard, **not**
-user authentication. Owner review and protected diagnostic logs require
-the existing source PIN. Do not put PINs in URLs, tracked scripts or logs.
+user authentication. The studio is a trusted localhost-only single-user application; no review PIN is required. Keep the loopback binding and request guards intact.
 
 ## Queue submissions
 
@@ -114,11 +113,10 @@ All paths below are relative to `/api`.
 | GET /validation/sources | Registered validation sources |
 | GET /validation/{source}/catalog | Source review catalog |
 | GET /validation/{source}/detail?item=… | Exact review evidence and digest |
-| POST /validation/{source}/decision | id, digest, decision, notes, pin |
+| POST /validation/{source}/decision | id, digest, decision, notes |
 | GET /validation/{source}/report?item=…&path=…&digest=… | Report belonging to current evidence |
 | GET /validation-media?path=…&sha256=… | Hash-verified shared-output media |
-| GET /validation/{source}/operations | Diagnostic snapshot without protected logs |
-| POST /validation/{source}/operations | pin: valid source PIN to include protected logs |
+| GET /validation/{source}/operations | Diagnostic snapshot with redacted logs |
 
 Project engine values: `generic`, `godot`, `unity`, `unreal`, `phaser`,
 `gamemaker`, `renpy`, `custom`. The choice controls UI recommendations, not
@@ -240,13 +238,12 @@ or `ok: false, error: ...`. Supported operations:
   are identified by role report. A detail response must bind the
   exact reviewed revision/evidence and never accept arbitrary paths
   from the caller.
-- decision: accept id, digest, approve/reject decision, notes and pin.
-  Authenticate, revalidate exact bytes and candidate eligibility,
+- decision: accept id, digest, approve/reject decision and notes.
+  Revalidate exact bytes and candidate eligibility,
   then delegate to the native ledger. Return a message. Rejections
   should carry actionable correction feedback. Never approve a
   technical failure by bypassing its gate.
-- operations: accept optional pin and return operations; redact
-  logs and omit them without valid source authorization.
+- operations: return operations with bounded, redacted diagnostic logs.
 
 The API checks safe paths and evidence digests, and displays reports
 as text. The adapter owns source-specific correctness and authorization.

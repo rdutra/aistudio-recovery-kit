@@ -7,7 +7,7 @@ const props=defineProps<{engineJobs:EngineJob[];engineReachable:boolean}>()
 const emit=defineEmits<{(e:'open-validation'):void}>()
 const sources=ref<Source[]>([]),error=ref(''),loaded=ref(false),search=ref(''),actionBusy=ref(false),actionMessage=ref(''),dragged=ref<{source:string;id:string;lane:string}|null>(null)
 type Candidate={job_id:string;revision:string;digest:string;previews:{path:string;label:string}[]}
-const reviewCandidate=ref<Candidate|null>(null),reviewSource=ref(''),reviewPIN=ref(''),reviewNote=ref('')
+const reviewCandidate=ref<Candidate|null>(null),reviewSource=ref(''),reviewNote=ref('')
 const engines=computed(()=>props.engineJobs.filter(j=>j.group==='current'||j.group==='queue'))
 const groups=['Active','Owner actions','Queued','Review / validation','In-game validation','Registered / approved','Native reuse','Blocked / failed','Studio held','Deferred']
 let timer:ReturnType<typeof setInterval>|undefined,busy=false
@@ -20,16 +20,15 @@ async function control(s:Source,action:string,job?:Row,target?:Row){
  try{const r=await fetch('/api/external-queues/'+encodeURIComponent(s.id)+'/action',{method:'POST',headers:{'Content-Type':'application/json','X-AIStudio':'1'},body:JSON.stringify({action,token:s.token,job_id:job?.id||null,target_id:target?.id||null})});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Controller action failed');actionMessage.value=d.message||'Saved'}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{actionBusy.value=false;await refresh()}
 }
 async function openCandidate(s:Source,r:Row){
- if(actionBusy.value)return;actionBusy.value=true;error.value='';reviewCandidate.value=null;reviewPIN.value='';reviewNote.value=''
+ if(actionBusy.value)return;actionBusy.value=true;error.value='';reviewCandidate.value=null;reviewNote.value=''
  try{const response=await fetch('/api/external-queues/'+encodeURIComponent(s.id)+'/candidate?'+new URLSearchParams({job_id:r.id}));const d=await response.json();if(!response.ok)throw Error(typeof d.detail==='string'?d.detail:'Candidate unavailable');reviewSource.value=s.id;reviewCandidate.value=d}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{actionBusy.value=false}
 }
 async function decide(decision:'approve'|'reject'){
  const c=reviewCandidate.value;if(!c||actionBusy.value)return
- if(!/^([0-9]{4}|[0-9]{8})$/.test(reviewPIN.value)){error.value='Enter the existing owner review PIN';return}
  if(decision==='reject'&&!reviewNote.value.trim()){error.value='Rejection requires a specific correction note';return}
  if(decision==='approve'&&!confirm('Record visual approval for this exact playback revision? Technical gates remain in force.'))return
  actionBusy.value=true;error.value=''
- try{const r=await fetch('/api/external-queues/'+encodeURIComponent(reviewSource.value)+'/action',{method:'POST',headers:{'Content-Type':'application/json','X-AIStudio':'1'},body:JSON.stringify({action:'review',job_id:c.job_id,digest:c.digest,decision,notes:reviewNote.value,pin:reviewPIN.value})});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Review failed');actionMessage.value=d.message;reviewCandidate.value=null}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{reviewPIN.value='';actionBusy.value=false;await refresh()}
+ try{const r=await fetch('/api/external-queues/'+encodeURIComponent(reviewSource.value)+'/action',{method:'POST',headers:{'Content-Type':'application/json','X-AIStudio':'1'},body:JSON.stringify({action:'review',job_id:c.job_id,digest:c.digest,decision,notes:reviewNote.value})});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Review failed');actionMessage.value=d.message;reviewCandidate.value=null}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{actionBusy.value=false;await refresh()}
 }
 function previewURL(path:string){return '/api/assets/media?'+new URLSearchParams({path})}
 function laneRows(s:Source,r:Row){return s.rows.filter(x=>x.lane===r.lane&&x.actions.includes('reorder'))}
@@ -67,7 +66,7 @@ onUnmounted(()=>clearInterval(timer))
   </article>
  </div>
  <p v-else-if="loaded" class="muted small">No external production controllers registered.</p>
- <div v-if="reviewCandidate" class="panel"><div class="section-head"><h3>{{nice(reviewCandidate.job_id)}} · {{reviewCandidate.revision}}</h3><button class="secondary" @click="reviewCandidate=null;reviewPIN=''">Close review</button></div><div class="candidate-grid"><article v-for="p in reviewCandidate.previews" :key="p.path" class="candidate"><img :src="previewURL(p.path)" :alt="p.label"><small class="path">{{p.label}}</small></article></div><p class="notice">Visual review uses the original production ledger, not studio publication approval.</p><label>Owner review PIN<input v-model="reviewPIN" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label><label>Review notes<textarea v-model="reviewNote" maxlength="1800" rows="3" placeholder="Required for rejection; describe specific corrections"></textarea></label><div class="queue-actions"><button class="primary" :disabled="actionBusy" @click="decide('approve')">Approve visual playback</button><button class="secondary danger" :disabled="actionBusy" @click="decide('reject')">Reject &amp; request correction</button></div></div>
+ <div v-if="reviewCandidate" class="panel"><div class="section-head"><h3>{{nice(reviewCandidate.job_id)}} · {{reviewCandidate.revision}}</h3><button class="secondary" @click="reviewCandidate=null">Close review</button></div><div class="candidate-grid"><article v-for="p in reviewCandidate.previews" :key="p.path" class="candidate"><img :src="previewURL(p.path)" :alt="p.label"><small class="path">{{p.label}}</small></article></div><p class="notice">Visual review uses the original production ledger, not studio publication approval.</p><label>Review notes<textarea v-model="reviewNote" maxlength="1800" rows="3" placeholder="Required for rejection; describe specific corrections"></textarea></label><div class="queue-actions"><button class="primary" :disabled="actionBusy" @click="decide('approve')">Approve visual playback</button><button class="secondary danger" :disabled="actionBusy" @click="decide('reject')">Reject &amp; request correction</button></div></div>
  <p class="notice">Pending production work is imported into the unified queue above. This catalog preserves existing revision-bound reviews, registered assets, deferred work and blocked attempts. Provider telemetry may describe the same render as a catalog row.</p>
 </section>
 </template>

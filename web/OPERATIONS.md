@@ -173,7 +173,7 @@ may be retained for archival recovery; LAN review has not been migrated.
 
 Keep the studio bound to loopback. The application is designed for a
 trusted single-user workstation, not an authenticated multi-user service.
-Keep state backups and owner PINs private; never commit secrets, PID files,
+Keep state backups private; never commit secrets, PID files,
 generated assets or local adapters to the portable repository. Model terms
 are independent of the tool license. In particular, AudioGen Medium model
 weights have non-commercial restrictions. Codex/Terra semantic review may

@@ -98,7 +98,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <div class="brand"><span class="brandmark">A</span><div><strong>AIStudio</strong><small>CONTROL CENTER</small></div></div>
     <div class="nav-caption">WORKSPACE</div>
     <nav><button v-for="n in nav" :key="n.id" :class="{active:page===n.id}" @click="navigate(n.id)"><span class="nav-icon">{{n.icon}}</span>{{n.label}}</button></nav>
-    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.6 · coverage registry</small></span></div>
+    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.6.1 · coverage registry</small></span></div>
   </aside>
   <main>
     <header class="topbar"><div><small class="eyebrow">STUDIO / {{title.toUpperCase()}}</small><h1>{{title}}</h1></div><div class="header-actions"><select v-model="projectId" aria-label="Project scope"><option :value="null">Shared studio</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}} · {{engineName(p.engine)}}</option></select><button class="secondary" @click="refreshStatus">↻ Refresh</button></div></header>
