@@ -1,0 +1,200 @@
+{
+  "ai-behavior-trees-utility-ai": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/ai-behavior-trees-utility-ai/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "audio-design": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/audio-design/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "camera-systems": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/camera-systems/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "create-game-assets": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/create-game-assets/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "dialogue-systems": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/dialogue-systems/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "find-skills": {
+    "source": "vercel-labs/skills",
+    "commit": "71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862",
+    "upstream_path": "skills/find-skills/SKILL.md",
+    "license_dir": "third_party/vercel-labs-skills"
+  },
+  "game-ai": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/game-ai/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "game-feel": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/game-feel/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "game-ui-ux": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/game-ui-ux/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-2d-movement": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-2d-movement/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-3d-essentials": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-3d-essentials/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-animation": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-animation/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-audio": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-audio/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-export": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-export/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-gdscript": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-gdscript/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-gdscript-headless-testing": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-gdscript-headless-testing/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-multiplayer": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-multiplayer/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-nodes-scenes": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-nodes-scenes/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-physics": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-physics/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-resources": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-resources/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-shaders": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-shaders/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-signals-groups": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-signals-groups/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-tilemap": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-tilemap/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "godot-ui-control": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/godot/godot-ui-control/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "input-systems": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/input-systems/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "level-design": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/level-design/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "performance-optimization": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/performance-optimization/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "physics-tuning": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/physics-tuning/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "procedural-gen": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/procedural-gen/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "rpg": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/genres/rpg/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "save-systems": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/save-systems/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "shader-programming": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/disciplines/shader-programming/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  },
+  "visual-novel": {
+    "source": "gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "upstream_path": "skills/genres/visual-novel/SKILL.md",
+    "license_dir": "third_party/gamedev-skills-awesome-gamedev-agent-skills"
+  }
+}

@@ -14,7 +14,7 @@ Validate examples against [`animation.schema.json`](animation.schema.json). `exa
 
 Required data includes a starting image, pose, orientation, one action, locked camera, fixed palette, duration, loop behavior, prop ownership, intended endpoint, preparation settings, and sprite output requirements. Relative input paths resolve from the specification file. A chained animation must point `starting_image` and `previous_endpoint` at the exact same approved endpoint.
 
-For a new start image, use `skills/generate-game-art/SKILL.md`, which uses Phosphene's local FLUX 3 Klein image engine. Review the candidate and approve it before animation generation. Chained transitions reuse the exact previous endpoint and must never pass it through image generation or editing.
+For a new start image, use `.agents/skills/generate-game-art/SKILL.md`, which uses Phosphene's local FLUX 3 Klein image engine. Review the candidate and approve it before animation generation. Chained transitions reuse the exact previous endpoint and must never pass it through image generation or editing.
 
 Input images must decode and have binary alpha. Transparent pixels are converted to exact green for the prepared I2V input; visible RGB values remain unchanged. Opaque images must already have exact green at all four corners. The only scaling operation is an explicitly configured integer nearest-neighbor upscale. Padding adds exact `#00FF00` and does not shrink or recenter the character. The prepared image itself must fit the live I2V tier and have dimensions divisible by 32; the tool will not silently resize it to satisfy model limits.
 

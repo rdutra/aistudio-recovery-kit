@@ -42,3 +42,7 @@ backups/
 # Local project-specific recovery adapter and tests
 /tools/game-animation/recover_project_queue.py
 /tools/game-animation/tests/test_project_recovery.py
+
+# Python installer tests and optional local skill analysis
+/scripts/__pycache__/
+/.skills-visualizer/

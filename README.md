@@ -11,7 +11,7 @@ Install Xcode Command Line Tools and Homebrew, then:
 
 ```sh
 cd ~/AIStudio
-./scripts/setup-macos.sh
+./install.sh
 ./scripts/download-audio-models.sh
 codex
 ```
@@ -19,12 +19,24 @@ codex
 Open Pinokio, finish first-run setup, install Phosphene from Discover, and
 start it. Install the FLUX 3 image preset and the desired LTX/H3 video
 presets in Phosphene after checking their license, cache and hardware
-requirements. The setup script installs Python environments, FFmpeg,
-dmux, the ACE-Step server/client, AudioGen, the Phosphene clients and all
-six studio skills. It refreshes the installed copies of managed skills in
-`~/.agents/skills` (or `AGENTS_SKILLS_DIR`). Back up any local edits to those
-skills before rerunning setup. See [QUICKSTART.md](QUICKSTART.md) for the
-full factory-reset procedure.
+requirements. The installer provisions Python environments, FFmpeg, dmux,
+the ACE-Step server/client, AudioGen and the Phosphene clients, then registers
+all repository skills. Use the stable checkout path `~/AIStudio` because
+the studio clients and shared scheduler use it.
+
+For skills only (no package installation or GPU/model downloads):
+
+```sh
+./install.sh --dry-run
+./install.sh --skills-only
+./install.sh --check
+```
+
+Existing identical skill directories are backed up and replaced by symlinks;
+divergent entries are never replaced without explicit
+`./install.sh --skills-only --backup-conflicts`. Backups are kept in the
+gitignored `backups/skills-*/` directory. Unrelated entries are untouched.
+See [QUICKSTART.md](QUICKSTART.md) for the full factory-reset procedure.
 
 ## 2. Start and inspect the services
 
@@ -151,6 +163,21 @@ See [sprite processing](tools/sprite-processor/README.md),
 
 ## 5. Agent skills
 
+All 39 portable skills have a single source of truth:
+[`.agents/skills/`](.agents/skills/). This includes six AIStudio production
+skills, 32 Godot/game-development skills and the `find-skills` utility.
+The old `skills/` path is a compatibility symlink. The installer links
+each complete skill folder into `~/.agents/skills` (or `AGENTS_SKILLS_DIR`).
+Do not run third-party skill updaters on these managed symlinks; update the
+versioned repository copy and provenance together. Pinokio's two generated
+skills remain under Pinokio's ownership and are not vendored.
+
+Third-party code and docs are pinned to their upstream commits, with license
+and notice files in [third_party/](third_party/); see the
+[skill lock](third_party/skills-lock.json). All skill files are available
+offline after cloning the repo. The repository layout also supports
+repo-local static configuration scanners without following global symlinks.
+
 From AIStudio, run `dmux` or `codex`. Ask the agent to use
 `$generate-game-art`, `$generate-game-animation`, `$generate-game-cinematic`,
 `$generate-game-music`, `$generate-game-sfx` or `$validate-game-assets`.
@@ -160,6 +187,7 @@ They never publish assets directly into a game repository.
 ## 6. Tests and pre-commit checks
 
 ```sh
+python3 -m unittest discover -s scripts -p test_install_skills.py
 PY=tools/sprite-processor/.venv/bin/python
 "$PY" -m unittest discover -s tools/game-animation/tests
 "$PY" -m unittest discover -s tools/sprite-processor/tests

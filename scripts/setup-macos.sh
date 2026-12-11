@@ -3,8 +3,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="$ROOT/tools"
-SKILL_DEST="${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
 ACE_STEP_COMMIT="ca1e85fe9430179831e6bc6be790c332190a3866"
+
+if [[ "$ROOT" != "$(cd "$HOME" && pwd)/AIStudio" ]]; then
+  echo "Install AIStudio at $HOME/AIStudio (shared tools and scheduler use this path)." >&2
+  exit 1
+fi
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   echo "AIStudio setup targets Apple Silicon macOS." >&2
@@ -14,6 +18,8 @@ if ! command -v brew >/dev/null 2>&1; then
   echo "Install Homebrew first: https://brew.sh" >&2
   exit 1
 fi
+
+python3 "$ROOT/scripts/install-skills.py" --dry-run
 
 brew install ffmpeg git gh node python@3.12 tmux uv
 npm install --global dmux@5.11.1 @openai/codex@latest
@@ -44,15 +50,7 @@ if [[ ! -d "$TOOLS/ACE-Step-1.5/.git" ]]; then
 fi
 (cd "$TOOLS/ACE-Step-1.5" && uv sync)
 
-mkdir -p "$SKILL_DEST"
-for skill in generate-game-art generate-game-music generate-game-sfx generate-game-cinematic generate-game-animation validate-game-assets; do
-  source="$ROOT/skills/$skill"
-  target="$SKILL_DEST/$skill"
-  if [[ -d "$source" ]]; then
-    mkdir -p "$target"
-    rsync -a "$source/" "$target/"
-  fi
-done
+"$PYTHON" "$ROOT/scripts/install-skills.py"
 
 mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video" "$ROOT/outputs/animations" "$ROOT/outputs/rig-animations" "$ROOT/outputs/vision-validation"
 echo

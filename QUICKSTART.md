@@ -19,10 +19,10 @@ If `xcode-select --install` says the tools are already installed, continue.
 ## 2. Install the tools and skills
 
 ```sh
-./scripts/setup-macos.sh
+./install.sh
 ```
 
-This installs the Homebrew dependencies, dmux with tmux, Codex CLI, Pinokio, the local Python clients, and ACE-Step 1.5. It also copies the six AIStudio game skills into `~/.agents/skills/` and creates the output folders.
+This installs the Homebrew dependencies, dmux with tmux, Codex CLI, Pinokio, the local Python clients, and ACE-Step 1.5. It also registers all 39 versioned skills as symlinks from `~/.agents/skills/` into the repository's `.agents/skills/` and creates the output folders. To install just the skills, use `./install.sh --skills-only`; check registration with `./install.sh --check`. Existing skill copies are backed up; divergent entries require explicit `--backup-conflicts` in skills-only mode. Pinokio generates and manages its own two skills separately.
 
 Open Pinokio once and finish its first-run setup:
 
