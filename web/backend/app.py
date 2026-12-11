@@ -32,7 +32,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.2.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.3.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -416,6 +416,17 @@ def external_candidate(source:str,job_id:str=Query(...,max_length=200)):
         return c
     except LookupError as exc:raise HTTPException(404,str(exc))
     except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:raise HTTPException(409,str(exc)[:400])
+
+import engine_services
+class EngineAction(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    operation:Literal["start","stop"]
+@app.get("/api/engines")
+def engines():return engine_services.status(studio_store())
+@app.post("/api/engines/{engine}/action")
+def engine_action(engine:str,payload:EngineAction):
+    try:return engine_services.action(studio_store(),engine,payload.operation)
+    except (ValueError,OSError) as exc:raise HTTPException(409,str(exc)[:400])
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

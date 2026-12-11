@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.2
+# AIStudio Control Center — v0.3
 
 Game-neutral, local-only Vue 3/TypeScript + FastAPI interface. SQLite persists
 projects, studio attempts, queue order, events and review decisions. A separate
@@ -114,11 +114,10 @@ for its dependency phases, immutable revisions, recovery, correction budgets
 and review ledger. Existing jobs are not copied or submitted again.
 
 The shared `.studio/dispatch.lock` lease covers a managed attempt or an
-integrated controller run. The studio worker also checks external controller
-snapshots before claiming work: running controllers, scheduled resumes, stale
-active rows and unavailable telemetry block dispatch. Pause an external
-controller at a safe boundary to hand execution to the enabled studio queue.
-Resume gives external production priority after any managed attempt drains.
+integrated controller run. The studio worker also checks controller snapshots before claiming work. Running
+controllers, scheduled resumes, unresolved active rows and unavailable telemetry
+block dispatch. Unified adapters must disable their autonomous scheduler before
+cutover.
 Controllers must acquire the same lease before dispatching work; integration
 with this contract is required to avoid races. The existing GPU scheduler
 continues to serialize GPU generation. Do not run unmanaged GPU jobs concurrently.
@@ -156,8 +155,51 @@ review ledger using its PIN, manifest digest and playback hashes; technical
 validation and publication gates remain unchanged. Special pose/ambient review
 and blocked recovery continue through the native review workflow.
 
-A single cross-source rank and a migration to one persistent job ledger are
-not implemented. This is a federated queue with serialized dispatch, preserving
-existing controller dependencies and historical state. The project-specific
-adapter and controller binding belong to local/game configuration, not the
-portable studio source. No HTTP endpoint registers arbitrary scripts.
+## Unified production dispatch
+
+An operator can set `unified: true` in a trusted local adapter registration.
+Its pending rows must supply a stable 64-character SHA-256 `work_key` derived
+from the specific source job and revision/decision. The worker imports these
+rows into `studio_jobs` with `kind=production`. The `production_catalog` table
+retains the latest source catalog snapshot. The unified queue has one global
+order, pause/resume, cancellation and attempt history. Cancelled work keys are
+not automatically reimported. A changed source work key supersedes the old
+pending task; the new task is imported once. No generation input is invented.
+
+At cutover, stop the original autonomous scheduler at a safe boundary, confirm
+provider terminal/idle state and back up its manifest/status/review ledger and
+SQLite before enabling unified execution. The source adapter must implement
+`<adapter> execute <request-file>` to execute **one** task only. The request
+contains the source job ID, stable work key and isolated attempt directory.
+The worker holds its dispatch lease for the entire attempt. The adapter must
+revalidate the work identity and dependencies before any render, preserve the
+source revision and review policies, and write `production-result.json` with
+`status` and `message`. A `cancel-request` file signals cooperative cancellation;
+stop an active provider job only when its durable receipt matches the exact
+current job ID. A missing result or ambiguous completion creates a recovery
+hold. Never restart the old autonomous scheduler concurrently.
+
+The original artifact catalog and owner review ledger remain authoritative for
+historical revisions, technical/semantic acceptance and publication; the source
+review adapter continues to record decisions in that ledger. New pending owner
+corrections are imported automatically. Legacy recovery and special pose/ambient
+review still require the original workflow when not supported by the adapter.
+Retry of a migrated task revalidates its original work key; a changed/ineligible
+source task is superseded rather than blindly regenerated. A queue reorder does
+not override a dependency, budget or technical gate. The project-specific
+adapter and controller bindings remain local, outside the portable repo.
+
+## Tools workspace
+
+ACE-Step is a persistent local service: Start launches the installed fixed
+entry point on loopback with lazy model initialization, Stop verifies ownership
+and idle provider statistics before sending SIGTERM. It refuses to stop an
+externally launched instance. The process identity and log live in `.studio/`.
+AudioGen is on demand: Enable/Disable controls admission of new SFX jobs, not an
+idle daemon. Its active work drains through normal cancellation. Engine enable
+preferences are stored in SQLite and checked again at claim time. Phosphene is
+still lifecycle-managed by Pinokio. Audio submission forms send typed music/SFX
+requests into the same global dispatch queue. A disabled or unavailable head
+job waits until its engine is enabled or the job is moved down/cancelled. No
+arbitrary process start or signal operation is exposed. The current resource
+gate still requires valid Phosphene telemetry, including for audio jobs.

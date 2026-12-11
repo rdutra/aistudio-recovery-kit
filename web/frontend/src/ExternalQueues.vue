@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 type Row={id:string;group:string;status:string;owner:string;detail:string;generation_engine:string;actual_engine:string;lane:string;provider_job_id:string;actions:string[]}
-type Source={id:string;name:string;reachable:boolean;mode?:string;running?:boolean;counts:Record<string,number>;rows:Row[];review_url:string|null;operations_url:string|null;error?:string;manifest_pending?:boolean;truncated?:boolean;capabilities:string[];token:string;resume_pending?:boolean}
+type Source={id:string;name:string;reachable:boolean;mode?:string;running?:boolean;counts:Record<string,number>;rows:Row[];review_url:string|null;operations_url:string|null;error?:string;manifest_pending?:boolean;truncated?:boolean;capabilities:string[];token:string;resume_pending?:boolean;unified?:boolean}
 type EngineJob={id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>}
 const props=defineProps<{engineJobs:EngineJob[];engineReachable:boolean}>()
 const sources=ref<Source[]>([]),error=ref(''),loaded=ref(false),search=ref(''),actionBusy=ref(false),actionMessage=ref(''),dragged=ref<{source:string;id:string;lane:string}|null>(null)
@@ -37,7 +37,7 @@ function move(s:Source,r:Row,delta:number){const t=neighbor(s,r,delta);if(t)void
 function drop(s:Source,r:Row){const d=dragged.value;dragged.value=null;if(!d||d.source!==s.id||d.lane!==r.lane||d.id===r.id)return;const from=s.rows.find(x=>x.id===d.id);if(from)void control(s,'reorder',from,r)}
 function reviewLink(s:Source,r:Row){return s.review_url?s.review_url+'#job-'+encodeURIComponent(r.id):'#'}
 function rows(s:Source,g:string){const q=search.value.trim().toLowerCase();return s.rows.filter(r=>r.group===g&&(!q||(r.id+' '+r.status+' '+r.owner+' '+r.detail).toLowerCase().includes(q)))}
-function categories(s:Source){return [...groups,...Object.keys(s.counts).filter(g=>!groups.includes(g))].filter(g=>s.counts[g])}
+function categories(s:Source){return [...groups,...Object.keys(s.counts).filter(g=>!groups.includes(g))].filter(g=>s.counts[g]&&!(s.unified&&['Owner actions','Queued'].includes(g)))}
 function nice(s:string){return s.replaceAll('_',' ')}
 function pct(j:EngineJob){return Math.min(100,Math.max(0,Number(j.progress.pct)||0))}
 onMounted(()=>{void refresh();timer=setInterval(refresh,10000)})
@@ -45,7 +45,7 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
 <section class="panel external-work">
- <div class="section-head"><div><h3>Live production workload</h3><p class="muted small">Integrated controllers and engine jobs · dependency-aware dispatch</p></div><button class="secondary" @click="refresh">↻ Refresh</button></div>
+ <div class="section-head"><div><h3>Production catalog &amp; provider telemetry</h3><p class="muted small">Existing asset history and review decisions · dispatch is managed above</p></div><button class="secondary" @click="refresh">↻ Refresh</button></div>
  <div v-if="error" class="alert queue-alert">{{error}}</div><p v-if="actionMessage" class="notice">{{actionMessage}}</p>
  <div v-for="j in engines" :key="j.id" class="render external-render">
   <div class="row"><span class="tag">{{j.group==='current'?'Engine active':'Engine queued'}}</span><small>{{j.id}}</small></div>
@@ -55,7 +55,7 @@ onUnmounted(()=>clearInterval(timer))
  <p v-if="!engines.length" class="muted small">{{engineReachable?'No active or queued Phosphene engine jobs reported.':'Phosphene telemetry unavailable; engine may still be active.'}}</p>
  <div v-if="sources.length" class="external-sources"><input v-model="search" placeholder="Find an existing production job…" aria-label="Filter external queue">
   <article v-for="s in sources" :key="s.id" class="external-source">
-   <div class="section-head"><div><h3>{{s.name}}</h3><p class="muted small">{{s.reachable?s.mode:'Snapshot unavailable'}}<template v-if="s.resume_pending"> · safe restart scheduled</template></p></div><div class="queue-actions"><button v-if="s.reachable&&s.capabilities.includes('pause')&&(s.resume_pending||(s.running&&!s.mode?.startsWith('PAUSING')))" class="secondary" :disabled="actionBusy" @click="control(s,'pause')">Pause after active job</button><button v-if="s.reachable&&s.capabilities.includes('resume')&&(!s.running||s.mode?.startsWith('PAUSING'))&&!s.resume_pending" class="primary" :disabled="actionBusy" @click="control(s,'resume')">Resume production</button><a v-if="s.review_url" class="secondary" :href="s.review_url" target="_blank" rel="noopener noreferrer">Review / approvals ↗</a><a v-if="s.operations_url" class="secondary" :href="s.operations_url" target="_blank" rel="noopener noreferrer">Operations ↗</a></div></div>
+   <div class="section-head"><div><h3>{{s.name}}</h3><p class="muted small">{{s.reachable?(s.unified?'Unified dispatch · legacy scheduler disabled':s.mode):'Snapshot unavailable'}}<template v-if="s.resume_pending"> · safe restart scheduled</template></p></div><div class="queue-actions"><button v-if="s.reachable&&s.capabilities.includes('pause')&&(s.resume_pending||(s.running&&!s.mode?.startsWith('PAUSING')))" class="secondary" :disabled="actionBusy" @click="control(s,'pause')">Pause after active job</button><button v-if="s.reachable&&s.capabilities.includes('resume')&&(!s.running||s.mode?.startsWith('PAUSING'))&&!s.resume_pending" class="primary" :disabled="actionBusy" @click="control(s,'resume')">Resume production</button><a v-if="s.review_url" class="secondary" :href="s.review_url" target="_blank" rel="noopener noreferrer">Review / approvals ↗</a><a v-if="s.operations_url" class="secondary" :href="s.operations_url" target="_blank" rel="noopener noreferrer">Operations ↗</a></div></div>
    <p v-if="s.error" class="alert queue-alert">{{s.error}}</p>
    <template v-if="s.reachable"><div class="queue-summary"><span v-for="g in categories(s)" :key="g" class="tag">{{s.counts[g]}} {{g}}</span></div><p v-if="s.manifest_pending" class="notice">Saved manifest changes are awaiting controller reload.</p><p v-if="s.truncated" class="muted small">Snapshot capped at 2,000 entries.</p>
    <details v-for="g in categories(s)" :key="g" :open="['Active','Owner actions','Queued'].includes(g)">
@@ -67,6 +67,6 @@ onUnmounted(()=>clearInterval(timer))
  </div>
  <p v-else-if="loaded" class="muted small">No external production controllers registered.</p>
  <div v-if="reviewCandidate" class="panel"><div class="section-head"><h3>{{nice(reviewCandidate.job_id)}} · {{reviewCandidate.revision}}</h3><button class="secondary" @click="reviewCandidate=null;reviewPIN=''">Close review</button></div><div class="candidate-grid"><article v-for="p in reviewCandidate.previews" :key="p.path" class="candidate"><img :src="previewURL(p.path)" :alt="p.label"><small class="path">{{p.label}}</small></article></div><p class="notice">Visual review uses the original production ledger, not studio publication approval.</p><label>Owner review PIN<input v-model="reviewPIN" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label><label>Review notes<textarea v-model="reviewNote" maxlength="1800" rows="3" placeholder="Required for rejection; describe specific corrections"></textarea></label><div class="queue-actions"><button class="primary" :disabled="actionBusy" @click="decide('approve')">Approve visual playback</button><button class="secondary danger" :disabled="actionBusy" @click="decide('reject')">Reject &amp; request correction</button></div></div>
- <p class="notice">Existing production retains its dependency phases and revision-bound review workflow. Hold removes pending work from dispatch without deleting it; release restores eligibility. Reordering applies within a phase. Pausing production lets the new studio worker take over after the active job finishes. Engine telemetry may describe the same render as a controller row.</p>
+ <p class="notice">Pending production work is imported into the unified queue above. This catalog preserves existing revision-bound reviews, registered assets, deferred work and blocked attempts. Provider telemetry may describe the same render as a catalog row.</p>
 </section>
 </template>

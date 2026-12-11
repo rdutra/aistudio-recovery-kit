@@ -25,7 +25,7 @@ def sanitize(raw):
     rows=[]
     for r in raw["rows"][:2000]:
         if not isinstance(r,dict) or not isinstance(r.get("id"),str):continue
-        item={k:text(r.get(k),800 if k=="detail" else 200) for k in ("id","group","status","owner","detail","generation_engine","actual_engine","lane","provider_job_id")}
+        item={k:text(r.get(k),800 if k=="detail" else 200) for k in ("id","group","status","owner","detail","generation_engine","actual_engine","lane","provider_job_id","work_key")}
         item["actions"]=[a for a in r.get("actions",[]) if isinstance(a,str) and a in ACTIONS]
         rows.append(item)
     counts={}
@@ -60,7 +60,7 @@ def snapshots(state):
     for entry in configured:
         item={"id":entry["id"],"name":text(entry.get("name"),160) or entry["id"],
               "review_url":local_url(entry.get("review_url")),"operations_url":local_url(entry.get("operations_url")),
-              "reachable":False,"rows":[],"counts":{},"capabilities":[a for a in entry.get("actions",[]) if isinstance(a,str) and a in ACTIONS]}
+              "reachable":False,"rows":[],"counts":{},"unified":entry.get("unified") is True,"capabilities":[a for a in entry.get("actions",[]) if isinstance(a,str) and a in ACTIONS]}
         try:item.update(sanitize(invoke(state,entry)));item["reachable"]=True
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
             item["error"]="Controller snapshot unavailable; do not assume the queue is empty."
@@ -70,6 +70,7 @@ def action(state,source,payload):
     state=Path(state).resolve()
     entry=next((e for e in entries(state) if e["id"]==source),None)
     if not entry:raise LookupError("Unknown external queue")
+    if entry.get("unified") is True and payload.get("action") not in ("review","cancel_active"):raise ValueError("Use the unified studio queue controls")
     if payload.get("action") not in ACTIONS or payload["action"] not in entry.get("actions",[]):raise ValueError("Controller does not support this action")
     result=invoke(state,entry,payload)
     if not isinstance(result,dict):raise ValueError("Invalid action response")

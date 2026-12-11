@@ -44,8 +44,10 @@ The local Vue + FastAPI application provides live engine and resource monitoring
 registered project directories, searchable media previews, adjacent manifest/QC
 summaries, and inspection of versioned agent skills. The project registry uses
 SQLite under the ignored `.studio/` directory. The studio queue supports typed generation submissions, reordering, cancellation,
-immutable retries and human review of completed candidates. Registered production controllers support integrated controls and serialized
-dispatch; unowned engine jobs remain monitoring-only.
+immutable retries and human review of completed candidates. Registered production controllers can migrate pending tasks into the same
+persistent dispatch queue using a trusted single-task adapter. The Tools page
+starts/stops studio-owned ACE-Step, enables/disables on-demand AudioGen and
+submits audio prompts to the shared queue. Unowned engine jobs remain monitoring-only.
 
 The full installer builds the UI. To add/update just the web application:
 

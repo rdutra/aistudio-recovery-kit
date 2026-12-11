@@ -252,7 +252,7 @@ class Store:
     def retry(self,j):
         with self.tx() as c:
             r=self.row(c,j)
-            if r["status"] not in ("failed","cancelled","rejected","interrupted"):conflict("Only failed, cancelled, rejected or interrupted attempts may be retried")
+            if r["status"] not in ("failed","cancelled","rejected","interrupted","blocked"):conflict("Only failed, cancelled, rejected or interrupted attempts may be retried")
             if c.execute("SELECT 1 FROM studio_jobs WHERE lineage=? AND status IN ('queued','running','cancel_requested','review')",(r["lineage"],)).fetchone():conflict("An active attempt already exists")
             if c.execute("SELECT MAX(attempt) FROM studio_jobs WHERE lineage=?",(r["lineage"],)).fetchone()[0]!=r["attempt"]:conflict("Retry the latest attempt")
             new=uuid.uuid4().hex;t=now()
@@ -309,6 +309,10 @@ class Store:
             if c.execute("SELECT 1 FROM studio_jobs WHERE status IN ('running','cancel_requested')").fetchone():return None
             head=c.execute("SELECT id FROM studio_jobs WHERE status='queued' ORDER BY position,created_at LIMIT 1").fetchone()
             if not head or head[0]!=j:return None
+            kind=self.row(c,j)["kind"]
+            if kind in ("music","sfx") and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='engine_preferences'").fetchone():
+                pref=c.execute("SELECT enabled FROM engine_preferences WHERE engine=?",(kind,)).fetchone()
+                if pref and not pref[0]:return None
             t=now();c.execute("UPDATE studio_jobs SET status='running',started_at=?,updated_at=?,message='' WHERE id=?",(t,t,j))
             self.event(c,j,"started");return self.row(c,j)
     def finish(self,j,status,message,artifacts=None,digest=None,qa=None,hold=False):

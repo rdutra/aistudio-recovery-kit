@@ -39,7 +39,9 @@ and open `http://127.0.0.1:8420` (or `./studio.sh open`). Use
 `./install.sh --web-only` to update just the web dependencies and frontend after
 stopping the web server. The Studio queue supports generation submissions, reordering, cancellation, retries
 and revision-bound review. The new queue starts paused; resume it explicitly.
-Existing external engine jobs are monitored separately.
+Registered unified production tasks share the global order. In Tools, start
+ACE-Step or enable AudioGen and submit audio prompts. Phosphene is managed by
+Pinokio.
 
 ## 3. Install the models
 

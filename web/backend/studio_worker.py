@@ -14,6 +14,8 @@ from urllib.parse import urlencode
 from urllib.error import URLError
 from studio_jobs import Store, sha, MEDIA
 from external_queues import dispatch_hold
+import production_dispatch
+import engine_services
 
 ROOT=Path(__file__).resolve().parents[2]
 STATE=Path(os.environ.get("AISTUDIO_STATE_DIR",str(ROOT/".studio"))).resolve()
@@ -60,6 +62,7 @@ def ace_busy(stats):
     return bool(d["queue_size"] or any(jobs.get(k,0) for k in ("queued","running","pending","processing")))
 
 def gate(store,row):
+    if not engine_services.enabled(store,row["kind"]):return "Engine disabled; enable it in Tools or move another job to the front"
     external=dispatch_hold(store.state)
     if external:return external
     if shutil.disk_usage(store.root).free<30*2**30:return "Disk reserve below 30 GiB"
@@ -92,6 +95,7 @@ def build_command(store,row,out):
     def python(tool):return str(tools/tool/".venv/bin/python")
     def scheduler(py,cmd):return [py,str(tools/"gpu-job-scheduler/gpu_job_scheduler.py"),"--wait-timeout","0","--",*cmd]
     py=python("phosphene-client")
+    if kind=="production":return production_dispatch.command(store,row,out),env
     if kind=="image":
         (out/"prompt.txt").write_text(p["prompt"])
         cmd=[py,str(tools/"phosphene-client/phosphene_image_client.py"),"--prompt-file",str(out/"prompt.txt"),"--output",str(out/"candidate.png"),"--seed",str(p["seed"]),"--aspect",p["aspect"],"--preset","flux3_distilled_q4"]
@@ -138,6 +142,7 @@ def cancel_provider(j):
 
 def safe_result(store,row,out,code):
     kind=row["kind"]; j=row["id"]
+    if kind=="production":return production_dispatch.result(store,row,out,code)
     current=store.get(j)
     cancelled=current["status"]=="cancel_requested"
     if code!=0:
@@ -187,7 +192,10 @@ def run_attempt(store,row,lockfd,dispatchfd=None):
             while proc.poll() is None:
                 current=store.get(j)
                 if current["status"]=="cancel_requested":
-                    if row["kind"] in ("image","video","animation"):
+                    if row["kind"]=="production":
+                        (out/"cancel-request").touch()
+                        store.heartbeat("Production cancellation requested; waiting for safe boundary")
+                    elif row["kind"] in ("image","video","animation"):
                         rid=receipt_id(out)
                         if rid and time.monotonic()-last_cancel>=12:
                             cancel_provider(rid);last_cancel=time.monotonic()
@@ -214,7 +222,11 @@ def main():
         except BlockingIOError:raise SystemExit("Another studio worker or orphaned direct child holds the lock")
         store.recover()
         try:
+            last_sync=0
             while not STOP:
+                if time.monotonic()-last_sync>=10:
+                    try:production_dispatch.sync(store);last_sync=time.monotonic()
+                    except Exception as exc:store.heartbeat("Production sync held: "+str(exc)[:300]);time.sleep(5);continue
                 row=store.peek()
                 if row is None:store.heartbeat("Paused or queue empty");time.sleep(2);continue
                 with (STATE/"dispatch.lock").open("a+") as dispatch:
