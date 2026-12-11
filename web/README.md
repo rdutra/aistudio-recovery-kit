@@ -251,3 +251,15 @@ and LAN listeners on port 8765 were retired after verification; LAN review
 access is not migrated. Use `/#validation` or `/#validation/operations` for
 the integrated views. Sources with native validation adapters link internally. Local adapter configuration
 and game-specific review code are deliberately outside the portable repository.
+
+
+### Queue engine and asset labels
+
+The queue response exposes a `generation` descriptor (engine, asset type,
+certainty and display labels). Direct jobs use the typed submission settings
+and immutable animation spec; production tasks use the current source work
+identity and declared engine, with actual-engine reporting for active rows.
+Unavailable metadata is marked unconfirmed or last-known, rather than
+guessing from a job name. Optional adapter row fields `planned_engine` and
+`asset_type` distinguish image poses, animation, ambient and CPU work.
+The queue displays pending engine counts without changing execution order.

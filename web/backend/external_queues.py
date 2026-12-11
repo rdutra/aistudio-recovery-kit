@@ -25,7 +25,7 @@ def sanitize(raw):
     rows=[]
     for r in raw["rows"][:2000]:
         if not isinstance(r,dict) or not isinstance(r.get("id"),str):continue
-        item={k:text(r.get(k),800 if k=="detail" else 200) for k in ("id","group","status","owner","detail","generation_engine","actual_engine","lane","provider_job_id","work_key")}
+        item={k:text(r.get(k),800 if k=="detail" else 200) for k in ("id","group","status","owner","detail","generation_engine","actual_engine","lane","provider_job_id","work_key","planned_engine","asset_type")}
         item["actions"]=[a for a in r.get("actions",[]) if isinstance(a,str) and a in ACTIONS]
         rows.append(item)
     counts={}

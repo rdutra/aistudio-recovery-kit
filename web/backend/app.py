@@ -325,7 +325,9 @@ def studio_store():
 
 @app.get("/api/queue")
 def studio_queue():
-    return studio_store().listing()
+    from queue_labels import enrich
+    store=studio_store()
+    return enrich(store,store.listing())
 
 @app.post("/api/queue/submit", status_code=201)
 def submit_studio_job(payload: Submit):

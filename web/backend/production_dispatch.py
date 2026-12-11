@@ -8,6 +8,7 @@ import hashlib,json,re,sys
 from pathlib import Path
 from studio_jobs import now,encode
 from external_queues import entries,snapshots
+from queue_labels import production_info
 
 def config(state,source):
     matches=[e for e in entries(Path(state)) if e["id"]==source and e.get("unified") is True]
@@ -47,6 +48,7 @@ def sync(store):
             for lineage,r in pending.items():
                 if lineage in existing:continue
                 p={"source":source,"job_id":r["id"],"work_key":r["work_key"],"phase":r.get("lane",""),"operation":r["status"]}
+                p["generation_plan"]=production_info(r,p)
                 t=now()
                 c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at,message)
                     VALUES(?,?,1,?,?,?,'production',?,'[]','queued',?,?,?,?)""",
