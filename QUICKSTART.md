@@ -115,10 +115,21 @@ For audio, open **Tools**:
 All five direct submission types share one dispatch order. The current
 resource gate requires Phosphene telemetry even for audio work.
 
+### Register reusable character references
+
+Select the project and open **Character & style library**. Create a style
+revision with art direction, motion and transition standards and optional
+fixed palette. Save a character revision with exact registered pose files,
+per-pose approval evidence, registration coordinates, identity and mirroring
+constraints and a pinned style revision. Explicitly activate the revision
+for future authoring. Provisional poses are inspectable but unavailable as
+canonical defaults. A new project starts with an empty library.
+
 ### Create a registered animation without writing JSON
 
 Select a project, open Animation editor, choose a motion template, browse
-the starting pose and fixed RGB palette, select LTX or H3 and configure the
+the starting pose and fixed RGB palette (or choose a current character and
+approved start/end poses and Apply canonical references), select LTX or H3 and configure the
 cell size, anchor and FPS. Validate specification, inspect the generated
 prompt/warnings, then Add to queue. H3 loop candidates use identical start
 and end references. Validation does not launch a render. Existing JSON specs
@@ -183,7 +194,7 @@ For updates: pause the queue, let the active attempt drain, stop the worker,
 verify it is stopped, then stop the web server, run `./install.sh --web-only`
 and start the studio. Resume explicitly once verified.
 
-Back up `.studio/` (including publishing mappings and receipts),
+Back up `.studio/` (including library records, publishing mappings and receipts),
 `outputs/`, local controller code and project data
 before a reset. Git alone restores tools, skills and schemas, not queued
 work, model caches, approval history or generated assets. See

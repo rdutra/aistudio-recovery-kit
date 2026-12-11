@@ -14,7 +14,10 @@ Run the studio tool commands from the primary checkout at `~/AIStudio` (not the 
 For production work coordinated by AIStudio, prefer the supported submission
 through Studio queue / Tools or the local API documented in
 `~/AIStudio/web/API.md` (port 8420). Submit kind `animation` with the validated JSON `spec_path`, or use the
-Animation editor to author, preflight and enqueue the spec. Agents can use
+Animation editor to author, preflight and enqueue the spec. For registered
+characters, prefer verified current library poses and exact pinned palette/
+style revision. Inspect the library API before assuming a pose is canonical.
+Do not silently activate a different revision or promote provisional art. Agents can use
 the editor validate/submit API for its supported subset. Offline validation
 is not a live capability check or a finalized motion family. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. CPU rigs and the standalone autonomous semantic-correction pipeline are not direct queue submission types.
 Record the returned attempt ID, respect the existing queue order and pause

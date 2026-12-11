@@ -9,6 +9,7 @@
     "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"},
     "character": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"},
     "revision": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$", "default": "r001"},
+    "character_library": {"type":"object","description":"Verified library revision provenance at queue admission","required":["id","revision","digest","start_pose"],"properties":{"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,80}$"},"revision":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,80}$"},"digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"start_pose":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,80}$"},"end_pose":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,80}$"}},"additionalProperties":false},
     "starting_image": {"type": "string"},
     "end_image": {"type": "string", "description": "Required for H3 keyframe mode; preserved byte-for-byte as the user-designated final pose source."},
     "previous_endpoint": {"type": "string", "description": "If set, starting_image must resolve to this exact file."},

@@ -149,7 +149,7 @@ class Store:
             if str(root)!=project["root"] or not root.is_dir(): invalid("Project root changed or missing")
             roots.append(root)
         return roots,project
-    def snapshot(self,j,kind,params,roots):
+    def snapshot(self,j,kind,params,roots,connection=None,project=None):
         folder=self.state/"job-inputs"/j
         folder.mkdir(parents=True,exist_ok=False)
         files=[]; copied={}
@@ -179,6 +179,11 @@ class Store:
                 schema=json.loads((self.root/"tools/game-animation/animation.schema.json").read_text())
                 errors=list(Draft202012Validator(schema).iter_errors(spec))
                 if errors: invalid("Invalid animation spec: "+errors[0].message[:300])
+                if spec.get("character_library"):
+                    from character_library import verify_spec
+                    if connection is None:invalid("Library provenance requires queue admission")
+                    try:verify_spec(connection,self,project,spec,spec_path.parent)
+                    except (ValueError,LookupError,OSError,TypeError) as exc:invalid("Invalid library provenance: "+str(exc)[:350])
                 for k in ("starting_image","end_image","previous_endpoint"):
                     if spec.get(k): spec[k]=copy(spec[k],spec_path.parent,IMAGE)
                 spec["palette"]["path"]=copy(spec["palette"]["path"],spec_path.parent,{".json"},1024**2)
@@ -215,7 +220,7 @@ class Store:
         with self.tx() as c:
             roots,project=self.allowed_roots(c,p.project_id)
             if c.execute("SELECT COUNT(*) FROM studio_jobs WHERE status='queued'").fetchone()[0]>=1000:conflict("Queue is full")
-            params,inputs=self.snapshot(j,p.kind,params,roots)
+            params,inputs=self.snapshot(j,p.kind,params,roots,c,project)
             t=now()
             c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at)
                       VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",(j,j,1,p.project_id,project["name"] if project else None,p.title.strip(),p.kind,encode(params),encode(inputs),self.next_position(c),t,t))

@@ -140,6 +140,11 @@ def report(store,project):
         schema(c);records=[dict(r) for r in c.execute("SELECT * FROM coverage_requirements WHERE project_root=? ORDER BY id",(project["root"],))]
         q=[dict(r) for r in c.execute("SELECT id,title,status,kind,params,lineage,updated_at FROM studio_jobs WHERE project_id=?",(project["id"],))]
     sources,warnings=source_evidence(store.state,project)
+    from character_library import catalog
+    try:
+        characters={v["id"]:{"id":v["id"],"name":v["name"],"revision":v["revision"],"healthy":v["healthy"],"approved_poses":sum(p["status"]=="approved" for p in v["poses"]),"style_id":v["style_id"],"style_revision":v["style_revision"]} for v in catalog(store,project)["characters"] if v["active"]}
+    except (ValueError,OSError,KeyError,TypeError):
+        characters={};warnings.append("Character library evidence unavailable")
     lookup={};direct={}
     for j in q:
         p=json.loads(j["params"])
@@ -155,7 +160,9 @@ def report(store,project):
             live=attempts
             if attempts:
                 latest=max(attempts,key=lambda x:x["updated_at"]);source={"status":latest["status"],"decision":"VISUAL_APPROVED" if latest["status"]=="approved" else "unknown"}
-        rows.append(inspect(root,req,source,live,r))
+        row=inspect(root,req,source,live,r)
+        row["library_character"]=characters.get(req.character)
+        rows.append(row)
     tracked={(r["source"],r["job_id"]) for r in rows if r["source"] and r["job_id"]}
     for source in sorted({s for s,j in tracked if s not in sources}):
         if not any(source in w for w in warnings):warnings.append("No coverage evidence from source: "+source)
@@ -169,4 +176,4 @@ def report(store,project):
             for r in linked:r["flags"].append("Multiple requirements share this generation identity; confirm intentional reuse")
     counts={}
     for r in rows:counts[r["status"]]=counts.get(r["status"],0)+1
-    return {"project":project,"rows":rows,"counts":counts,"warnings":warnings,"unmapped_source_animations":unmapped,"scope":"Explicit requirements only. Static binding evidence is not runtime playtesting."}
+    return {"project":project,"rows":rows,"library_characters":list(characters.values()),"counts":counts,"warnings":warnings,"unmapped_source_animations":unmapped,"scope":"Explicit requirements only. Static binding evidence is not runtime playtesting."}

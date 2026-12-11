@@ -37,12 +37,13 @@ The portable Git repository is not a full backup of a production studio.
 
 | Location | Contents / restore requirement |
 |---|---|
-| `.studio/studio.sqlite3` | Projects, queue order, attempts, events, direct approvals, engine preferences, coverage requirements/playtest records and imported production catalog |
+| `.studio/studio.sqlite3` | Projects, queue order, attempts, events, direct approvals, engine preferences, coverage requirements/playtest records, library revisions/current pointers and imported production catalog |
 | `.studio/job-inputs/` | Immutable input snapshots for direct jobs and retries |
 | `.studio/adapters/`, `.studio/external-queues.json` | Trusted local production, validation and coverage adapter scripts/configuration |
 | `.studio/godot-publishing.json` | Explicit revision-pinned Godot integration mappings |
 | `.studio/publications/` | Publication receipts and original replaced files |
 | `outputs/studio-jobs/` | Direct attempts, logs, media, manifests and production adapter request/result files |
+| `outputs/character-library/` | Immutable pose and palette snapshots linked by library revision records |
 | Other `outputs/` directories | Standalone outputs and source-specific revisions, reference art, manifests, reports, recovery state and review ledgers |
 | Game repository and local controller code | Game assets, runtime bindings, production requirements, project-specific scripts and runbook |
 | `backups/` | Local snapshots and skill backups; not a substitute for an off-machine backup |
@@ -76,7 +77,7 @@ PY
 
 For a full restore, install the portable repository and tools first. With
 both studio processes stopped, restore the consistent database, snapshots,
-outputs, local adapters, publishing mappings/receipts and their original
+outputs (including library snapshots), local adapters, publishing mappings/receipts and their original
 project/controller paths. Many
 stored inputs and manifest references are absolute. Restore the same
 `~/AIStudio` path or explicitly migrate references and verify hashes; do not
@@ -115,6 +116,7 @@ adapter. No new installation automatically recreates local controller code.
 | Animation editor validation fails | Check source images, alpha/green corners, palette, cell/anchor and endpoint rules; revalidate changed inputs |
 | Godot publishing disabled | Select a Godot project and eligible approved asset; check project.godot and project-local asset directory |
 | Publication conflict | Refresh preview, inspect exact approval, target hashes, mapping and unresolved receipts |
+| Character library integrity issue | Check snapshot paths and SHA-256; restore exact reference bytes from backup or create a new revision; never overwrite a revision to conceal drift |
 | Coverage gap after publication | Reconcile; inspect manifest paths, provenance and static probes; standalone export does not wire gameplay |
 | Imported task superseded | Source work key changed or no longer eligible; inspect production catalog instead of regenerating blindly |
 | Recovery hold | Inspect orphan processes and exact provider state, preserve artifacts, acknowledge reconciliation only after safe terminal/idle confirmation |

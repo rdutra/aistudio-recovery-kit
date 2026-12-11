@@ -90,6 +90,10 @@ All paths below are relative to `/api`.
 | DELETE /projects/{project_id} | Unregister; does not delete project files |
 | POST /projects/{project_id}/publishing/preview | source, item, digest; preview exact Godot publication |
 | POST /projects/{project_id}/publishing/apply | source, item, digest, plan_digest; confirm publication |
+| GET /projects/{project_id}/library | List immutable character/style revisions, active flags and hash health |
+| POST /projects/{project_id}/library/styles | Create style revision and optional palette snapshot |
+| POST /projects/{project_id}/library/characters | Create character revision and pose/palette snapshots |
+| POST /projects/{project_id}/library/activate | Activate an exact revision with expected current revision |
 | GET /projects/{project_id}/coverage | Reconcile coverage requirements with current evidence |
 | POST /projects/{project_id}/coverage/requirements | Upsert explicit requirement by stable ID |
 | POST /projects/{project_id}/coverage/playtest | Record an explicit playtest observation for the current evidence digest |
@@ -318,3 +322,36 @@ custom QA, matte, continuity and crop extensions; advanced JSON submissions
 retain their existing contract. No arbitrary commands or provider calls are
 accepted by the editor. Provider fit and live preset availability are checked
 at dispatch.
+
+## Character and style library contract
+
+All endpoints are project-scoped. Create-style body: id, revision, name,
+authority, description, optional motion_standard, transition_standard, palette
+and activate (default false). Create-character body: id, revision, name,
+authority, description, identity_constraints, mirroring (restricted/allowed/
+unknown), mirror_note, optional style_id plus exact style_revision, optional
+palette, poses and activate. A palette has path, optional expected sha256,
+maturity (approved/reference_derived/provisional) and note. Each pose has id,
+label, direction, path, optional expected sha256, status (approved/provisional),
+evidence and registration: width, height, anchor_type, x, y, scale, auto_fit,
+fps and columns. The approved status and authority are operator attestations;
+the server checks bytes/geometry, not artistic approval.
+
+Input paths follow the existing project/shared-output policy. Creation
+copies assets to project-scoped library snapshot directories; duplicate
+revision IDs are rejected. Activation takes kind (character/style), id,
+revision, digest and expected_current (null when no current revision).
+No revision is overwritten. Catalog returns characters/styles including
+active, healthy, digest, source_path, snapshot path and SHA-256, palette
+swatches and exact pinned style digest.
+
+The animation schema optionally includes character_library:
+id, revision, digest, start_pose, and end_pose when an end image is used.
+The server verifies project, current character revision, approved pose IDs,
+orientation, palette and reference hashes at editor validation and queue
+admission, including existing JSON submissions. The immutable job spec
+preserves this provenance. The field establishes selected reference identity,
+not final motion quality, canonical geometry after overrides, or in-game
+dependency certification. Coverage report adds library_characters and
+library_character on matching rows; prior coverage evidence digest and
+playtest status are not changed by current-library association alone.

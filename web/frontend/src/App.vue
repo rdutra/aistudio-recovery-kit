@@ -5,6 +5,7 @@ import EngineTools from './EngineTools.vue'
 import ValidationWorkspace from './ValidationWorkspace.vue'
 import CoverageWorkspace from './CoverageWorkspace.vue'
 import AnimationEditor from './AnimationEditor.vue'
+import CharacterLibrary from './CharacterLibrary.vue'
 type Job = {id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>;has_error:boolean;elapsed_sec?:number}
 type Status = {timestamp:string;scheduler:string;phosphene:{reachable:boolean;gpu:Record<string,unknown>;memory:Record<string,number>;paused?:boolean};ace_step:{reachable:boolean};disk:{free_gib:number;total_gib:number};jobs:Job[];skills:number}
 type Project = {id:number;name:string;root:string;asset_root:string|null;created_at:string;engine:string}
@@ -13,8 +14,8 @@ type SkillPack={id:string;name:string;description:string;skills:string[]}
 type Asset = {path:string;name:string;kind:string;bytes:number;modified:number;category:string}
 type Skill = {name:string;description:string;linked:boolean;pack:string}
 type AssetDetail = {path:string;reports:{name:string;fields:Record<string,unknown>}[]}
-const nav = [{id:'overview',label:'Overview',icon:'◈'},{id:'projects',label:'Projects',icon:'▱'},{id:'assets',label:'Asset library',icon:'▧'},{id:'coverage',label:'Animation coverage',icon:'▦'},{id:'animation-editor',label:'Animation editor',icon:'✎'},{id:'queue',label:'Studio queue',icon:'⇅'},{id:'tools',label:'Tools',icon:'♫'},{id:'validation',label:'Review & Validation',icon:'✓'},{id:'jobs',label:'Engine jobs',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'system',label:'System',icon:'⚙'}]
-const page = ref(location.hash.startsWith('#validation')?'validation':location.hash==='#animation-editor'?'animation-editor':'overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
+const nav = [{id:'overview',label:'Overview',icon:'◈'},{id:'projects',label:'Projects',icon:'▱'},{id:'assets',label:'Asset library',icon:'▧'},{id:'character-library',label:'Character & style library',icon:'♙'},{id:'coverage',label:'Animation coverage',icon:'▦'},{id:'animation-editor',label:'Animation editor',icon:'✎'},{id:'queue',label:'Studio queue',icon:'⇅'},{id:'tools',label:'Tools',icon:'♫'},{id:'validation',label:'Review & Validation',icon:'✓'},{id:'jobs',label:'Engine jobs',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'system',label:'System',icon:'⚙'}]
+const page = ref(location.hash.startsWith('#validation')?'validation':location.hash==='#animation-editor'?'animation-editor':location.hash==='#character-library'?'character-library':'overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
 const projects = ref<Project[]>([]), projectId = ref<number|null>(null)
 const projectForm = ref({name:'',root:'',asset_root:'',engine:'generic'})
 const engineProfiles=ref<EngineProfile[]>([]),skillPacks=ref<SkillPack[]>([]),packFilter=ref('recommended')
@@ -99,7 +100,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <div class="brand"><span class="brandmark">A</span><div><strong>AIStudio</strong><small>CONTROL CENTER</small></div></div>
     <div class="nav-caption">WORKSPACE</div>
     <nav><button v-for="n in nav" :key="n.id" :class="{active:page===n.id}" @click="navigate(n.id)"><span class="nav-icon">{{n.icon}}</span>{{n.label}}</button></nav>
-    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.8 · Animation editor</small></span></div>
+    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.9 · Character library</small></span></div>
   </aside>
   <main>
     <header class="topbar"><div><small class="eyebrow">STUDIO / {{title.toUpperCase()}}</small><h1>{{title}}</h1></div><div class="header-actions"><select v-model="projectId" aria-label="Project scope"><option :value="null">Shared studio</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}} · {{engineName(p.engine)}}</option></select><button class="secondary" @click="refreshStatus">↻ Refresh</button></div></header>
@@ -129,6 +130,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
       <div v-if="selectedAsset" class="panel preview"><div class="section-head"><h3>{{selectedAsset.name}}</h3><button class="secondary" @click="selectedAsset=null">Close</button></div><p class="path">{{selectedAsset.path}}</p><img v-if="selectedAsset.kind==='image'" :src="mediaURL(selectedAsset)" class="full-preview"><video v-else-if="selectedAsset.kind==='video'" :src="mediaURL(selectedAsset)" controls preload="metadata" class="full-preview"></video><audio v-else :src="mediaURL(selectedAsset)" controls></audio><p class="muted">{{bytes(selectedAsset.bytes)}} · {{new Date(selectedAsset.modified*1000).toLocaleString()}}</p><h3>Adjacent metadata / QC</h3><p v-if="detailLoading" class="muted">Loading reports…</p><p v-else-if="!detail?.reports.length" class="muted">No supported adjacent report found.</p><details v-for="r in detail?.reports||[]" :key="r.name"><summary>{{r.name}}</summary><pre>{{JSON.stringify(r.fields,null,2)}}</pre></details></div>
       <div class="asset-grid"><button v-for="a in assets" :key="a.path" class="asset-card" @click="openAsset(a)"><div class="thumbnail"><img v-if="a.kind==='image'" :src="mediaURL(a)" loading="lazy" alt=""><span v-else class="media-symbol">{{a.kind==='video'?'▷':'♫'}}</span></div><div class="asset-info"><strong>{{a.name}}</strong><small>{{a.category}} · {{bytes(a.bytes)}}</small><span class="asset-path" :title="a.path">{{a.path}}</span></div></button></div><p v-if="!loading&&!assets.length" class="empty">No matching media files.</p>
     </div>
+    <CharacterLibrary v-else-if="page==='character-library'" :project-id="projectId" :project-name="selectedProject?.name||null" @open-editor="navigate('animation-editor')" />
     <CoverageWorkspace v-else-if="page==='coverage'" :project-id="projectId" :project-name="selectedProject?.name||null" />
     <AnimationEditor v-else-if="page==='animation-editor'" :project-id="projectId" :project-name="selectedProject?.name||null" @open-queue="navigate('queue')" />
     <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" @open-animation-editor="navigate('animation-editor')" />

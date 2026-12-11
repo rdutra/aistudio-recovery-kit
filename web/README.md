@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.8.0
+# AIStudio Control Center — v0.9.0
 
 [HTML instruction manual](../docs/instruction-manual.html) · [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -30,6 +30,7 @@ generation. See [operations](OPERATIONS.md) for safe updates and shutdown.
 | Overview | Phosphene and ACE health, resource telemetry and current engine jobs |
 | Projects | Register project roots, target engine and optional asset directories |
 | Asset library | Search media, play previews and inspect adjacent manifest/QC evidence |
+| Character & style library | Immutable project-scoped character/style revisions, canonical poses, palettes and registration |
 | Animation editor | Visual registered animation authoring, reference browser, CPU preflight and queue submission |
 | Animation coverage | Reconcile declared requirements, generation identity, installed atlases, bindings and playtest evidence |
 | Studio queue | Submit, reorder, pause/resume, cancel, retry, inspect attempt history |
@@ -226,7 +227,7 @@ No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
 Not yet implemented: automatic game-engine discovery, non-Godot publishing,
-canonical Character & Style Library, complete dependency graphs, unified cross-source historical
+complete dependency graphs, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
 engine support is discovered at runtime; the available queue features
@@ -309,6 +310,9 @@ interaction, transition or composite). Set the character/animation IDs,
 direction, pose, motion notes, loop intent and prop ownership. Choose LTX
 image-to-video or H3 start/end keyframes, duration/preset and seed.
 
+For registered projects, optionally select a current character, choose approved
+start/end poses and click Apply canonical references to populate identity,
+style guidance, palette and per-pose registration. Detach for manual edits.
 Browse existing project or shared-output reference images and palette JSON
 files without typing paths. The browser is scoped to those directories.
 Preview the selected images, inspect palette swatches/version and optionally
@@ -333,6 +337,57 @@ spec submission remains available for advanced settings outside the editor.
 Live provider capability and preparation fit are checked by the worker at
 dispatch, not certified by offline validation. LTX has no guaranteed final
 keyframe. Direct generation runs technical QC; full start/loop/stop family
-finalization, autonomous Terra correction, canonical character libraries and
-automatic game integration are not part of this editor. The visual editor
+finalization, autonomous Terra correction, automatic game integration are not part of this editor. The visual editor
 uses an existing fixed RGB palette; it does not generate or approve one.
+
+## Character & Style Library
+
+Open **Character & style library** after selecting a registered project.
+Records are engine-neutral and isolated by canonical project root. The
+Characters and Styles tabs show current revisions and optionally inactive
+history. Create a style with art direction, motion/transition standards,
+decision authority and an optional fixed RGB palette. Create a character
+with a stable ID, revision, identity constraints, mirroring policy, optional
+character palette and exact pinned style revision. Each pose records a stable
+ID, direction, status (approved or provisional), explicit authority/evidence,
+registered image, cell, anchor, scale, FPS, atlas columns and automatic-fit
+policy. Pose dimensions, binary alpha or green background, and RGB palette
+shape are checked offline. Images and palettes are copied and hashed; source
+files are not modified. Palette maturity distinguishes independently approved,
+reference-derived technical palettes, and provisional palettes.
+
+A saved revision is immutable. Use New revision from this to clone it into
+a new revision; changing a pose file resets its approval status in the UI.
+Activate revision is explicit and checks current evidence/digest. A current
+character must have at least one approved pose. Older revisions remain
+inspectable; activation never modifies the native production ledger,
+existing queue snapshots or game assets. Mirroring policy is descriptive:
+no missing pose is synthesized, and derived motion still needs review.
+The palette can inherit from the exact pinned style, not a silently changed
+current style. Reference-derived palettes retain that label, not independent
+owner approval.
+
+The Animation editor accepts current, healthy character revisions and
+approved poses only; a usable non-provisional palette is required. Apply
+canonical references fills exact start/end, approved identity references,
+palette, orientation and registration and appends pinned style and identity
+guidance to the motion prompt. Distinct H3 endpoints must share registration.
+Geometry and motion remain configurable; Detach allows manual reference
+changes. The optional character_library field pins the ID, revision, record
+digest and selected pose IDs. Offline preflight and direct queue admission
+re-check current selection and exact bytes. Retries retain the original
+immutable job snapshot, not the latest library revision.
+
+Coverage links requirements by exact character ID to the current library
+record and shows its revision/health/approved pose count. This is a character
+association, not proof of which revision an installed animation used.
+Automatic historical dependency inference and invalidation are a separate
+future stage. No library changes automatically enqueue or cancel generation.
+
+SQLite stores definitions, digests and active revision pointers; reference
+snapshots are under outputs/character-library/. Back up both. New installations
+have empty libraries. The Third Interface local seed script imports verified
+source profile hashes into ten current character records, four historical
+revisions and the illustrated style profile, with 29 approved standing
+references and nine explicitly provisional endpoints in current revisions.
+That local data is not included in a portable clone.

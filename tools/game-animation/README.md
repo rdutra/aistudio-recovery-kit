@@ -166,3 +166,13 @@ preflight. It stages and snapshots inputs via the unified queue. The editor
 preflight helper does not contact Phosphene or render. The existing
 generate_game_animation.py still performs live capability checks and technical
 QC at dispatch. Advanced standalone specifications remain supported.
+
+### Canonical character references
+
+For registered projects the Character & Style Library can supply verified
+current pose and palette snapshots to the visual editor. Its optional
+character_library provenance is checked on queue admission and retained in
+the immutable spec. Additional character references remain evidence/prompt
+guidance, not extra model image inputs. Do not treat a provisional endpoint,
+reference-derived palette or a selected style as independent animation
+approval. Existing standalone JSON specs remain supported.

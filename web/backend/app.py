@@ -33,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.8.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.9.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -592,6 +592,20 @@ def animation_validate(payload:AnimationEditorInput):
 @app.post("/api/animation-editor/submit",status_code=201)
 def animation_submit(payload:AnimationEditorSubmit):
     return validation_call(editor.submit,studio_store(),payload.project_id,payload.title,payload.spec,payload.digest)
+
+import character_library as library
+@app.get("/api/projects/{project_id}/library")
+def character_library(project_id:int):
+    return validation_call(library.catalog,studio_store(),coverage_project(project_id))
+@app.post("/api/projects/{project_id}/library/styles",status_code=201)
+def create_style(project_id:int,payload:library.StyleInput):
+    return validation_call(library.create,studio_store(),coverage_project(project_id),"style",payload)
+@app.post("/api/projects/{project_id}/library/characters",status_code=201)
+def create_character(project_id:int,payload:library.CharacterInput):
+    return validation_call(library.create,studio_store(),coverage_project(project_id),"character",payload)
+@app.post("/api/projects/{project_id}/library/activate")
+def activate_library(project_id:int,payload:library.Activate):
+    return validation_call(library.activate,studio_store(),coverage_project(project_id),payload)
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

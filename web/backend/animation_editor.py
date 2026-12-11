@@ -82,6 +82,11 @@ def inspect_spec(store,project_id,spec,stage):
         if s.get(k):s[k]=copy(s[k],IMAGE)
     for r in s.get("character_references",[]):r["path"]=copy(r["path"],IMAGE)
     s["palette"]["path"]=copy(s["palette"]["path"],{".json"})
+    if s.get("character_library"):
+        from character_library import verify_spec
+        with store.tx() as c:
+            _,project=store.allowed_roots(c,project_id)
+            verify_spec(c,store,project,s,stage)
     f=stage/"animation.json";f.write_text(json.dumps(s,indent=2))
     tool=store.root/"tools/game-animation/editor_preflight.py";py=store.root/"tools/sprite-processor/.venv/bin/python"
     proc=subprocess.run([str(py),str(tool),str(f)],capture_output=True,timeout=25,check=False)

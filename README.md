@@ -6,7 +6,7 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.8.0.** Visual animation authoring, engine-aware projects,
+**Current release: v0.9.0.** Character & Style Library, visual animation authoring, engine-aware projects,
 selectable skill families, a unified generation queue, PIN-free localhost review,
 explicit Godot publishing and animation coverage reconciliation.
 
@@ -40,19 +40,21 @@ private credentials. Keep the primary checkout at `~/AIStudio`.
 
 1. Start Phosphene from Pinokio and confirm its status in **Overview**.
 2. Register a game under **Projects**, choose its target engine, or use Shared studio.
-3. Submit images, video or existing JSON specifications in **Studio queue**,
+3. Register character and style revisions in **Character & style library**.
+   Reuse approved canonical poses, fixed palettes and registration profiles.
+4. Submit images, video or existing JSON specifications in **Studio queue**,
    or use **Animation editor** to create and validate a motion visually.
    For audio, open **Tools**, start ACE-Step or enable AudioGen and enter
    a prompt and duration.
-4. Inspect engine/type labels, reorder pending jobs, and resume the queue.
+5. Inspect engine/type labels, reorder pending jobs, and resume the queue.
    A new database starts paused; subsequent restarts preserve queue state.
-5. Inspect candidate playback, technical reports and available owner decisions
+6. Inspect candidate playback, technical reports and available owner decisions
    in **Review & Validation**; no PIN is required on localhost. Ambient effects
    are evaluated in the composed scene, not by standalone layer approvals.
-6. For Godot projects, preview and explicitly publish eligible approved
+7. For Godot projects, preview and explicitly publish eligible approved
    assets. Other engines have publishing disabled. Mapped integrations update
    known gameplay bindings; unmapped exports remain standalone.
-7. Reconcile declared requirements in **Animation coverage** to inspect
+8. Reconcile declared requirements in **Animation coverage** to inspect
    missing assets, revision conflicts and static bindings. Record actual
    game playtests separately.
 
@@ -312,9 +314,10 @@ GPU jobs. Local controllers may add project-specific integration tests.
 The portable repository contains clients, skills, setup scripts, schemas, web
 application, reusable adapter contracts and synthetic test fixtures. The ignored
 `.studio/` directory contains SQLite state, immutable direct-job inputs, local
-adapter scripts and configuration, Godot publishing mappings/receipts/backups,
+adapter scripts and configuration, character/style revision records, Godot publishing mappings/receipts/backups,
 service logs and runtime process files.
-`outputs/` contains generated media and project production state. Local project
+`outputs/` contains generated media and project production state, including
+immutable library copies under `outputs/character-library/`. Local project
 controllers, runbooks and review ledgers are not installed by a new clone.
 
 Keep those local assets and their game repository backed up together. See
