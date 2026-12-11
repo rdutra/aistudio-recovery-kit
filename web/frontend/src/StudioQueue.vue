@@ -7,6 +7,7 @@ type QueueState={paused:number;hold:string;heartbeat:string|null;worker_message:
 type QueueResponse={queue:QueueState;jobs:StudioJob[]}
 type Event={seq:number;at:string;event:string;detail:string}
 const props=defineProps<{projectId:number|null;projectName:string|null;engineJobs:{id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>}[];engineReachable:boolean}>()
+const emit=defineEmits<{(e:'open-validation'):void}>()
 const data=ref<QueueResponse|null>(null), error=ref(''), busy=ref(false), selectedId=ref<string|null>(null), events=ref<Event[]>([]), log=ref(''), notes=ref(''), drag=ref<string|null>(null), filter=ref('all'), showSubmit=ref(true)
 const form=ref({title:'',kind:'image',prompt:'',seed:42,aspect:'1:1s',reference:'',mode:'t2v',duration:5,width:512,height:320,quality:'balanced',h3_quality:'draft',h3_length:'3s',image:'',start_image:'',end_image:'',spec_path:''})
 const queue=computed(()=>data.value?.jobs.filter(j=>j.status==='queued')||[])
@@ -81,6 +82,6 @@ onUnmounted(()=>clearInterval(timer))
  <template v-if="selected.status==='review'"><p class="notice">Approval records the exact generated bundle. It does not certify licensing, replace semantic review, or publish assets.</p><label>Review notes<textarea v-model="notes" rows="3" maxlength="4000" placeholder="Quality, continuity, and any required changes…"></textarea></label><div class="queue-actions"><button class="primary" :disabled="busy" @click="review('approve')">Approve candidate</button><button class="secondary danger" :disabled="busy" @click="review('reject')">Reject candidate</button></div></template>
  <details><summary>Attempt configuration</summary><pre>{{JSON.stringify(selected.params,null,2)}}</pre></details><details><summary>Event history · {{events.length}}</summary><pre>{{events.map(e=>date(e.at)+' '+e.event+' '+e.detail).join('\n')}}</pre></details><details><summary>Execution log</summary><button class="text-button" @click="loadDetail">Refresh log</button><pre>{{log||'No execution log yet.'}}</pre></details>
  </section>
- <ExternalQueues :engine-jobs="engineJobs" :engine-reachable="engineReachable" />
+ <ExternalQueues :engine-jobs="engineJobs" :engine-reachable="engineReachable" @open-validation="emit('open-validation')" />
 </div>
 </template>

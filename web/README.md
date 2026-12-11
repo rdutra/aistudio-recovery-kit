@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.4
+# AIStudio Control Center — v0.4.1
 
 Game-neutral, local-only Vue 3/TypeScript + FastAPI interface. SQLite persists
 projects, studio attempts, queue order, events and review decisions. A separate
@@ -238,14 +238,16 @@ registered as explicit reviewable pairs. Pose-pair approval uses the original
 endpoint ledger and acquires the dispatch/controller locks before adopting
 registered endpoints. Deferred motions still require explicit activation.
 
-Ambient contact-sheet decisions are separate evidence-only records, not playback
-certification or production approval; the game-specific adapter stores those
-in a separate revision-bound evidence ledger. Approved-but-unclosed loops remain
-visible as technical work. The adapter does not start a render or automatically
+Ambient effects are not standalone owner-review candidates. The source adapter
+classifies pending ambient checks as `In-game validation` and exposes their
+existing diagnostic reports only. They require evaluation in the composed game
+scene; historical evidence records are retained, but no new isolated-layer
+approvals are accepted. Approved-but-unclosed loops remain visible as technical work. The adapter does not start a render or automatically
 resolve technical failures. The existing original production owner review
 ledger remains the source of truth for animation corrections and approvals.
 
-The legacy loopback/LAN review servers can be retained during acceptance testing.
-The new workspace runs entirely on port 8420 without either server, but it is
-localhost-only; LAN review access is not migrated. Local adapter configuration
+The integrated workspace runs entirely on port 8420. The local legacy loopback
+and LAN listeners on port 8765 were retired after verification; LAN review
+access is not migrated. Use `/#validation` or `/#validation/operations` for
+the integrated views. Sources with native validation adapters link internally. Local adapter configuration
 and game-specific review code are deliberately outside the portable repository.

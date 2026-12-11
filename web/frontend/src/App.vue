@@ -10,7 +10,7 @@ type Asset = {path:string;name:string;kind:string;bytes:number;modified:number;c
 type Skill = {name:string;description:string;linked:boolean}
 type AssetDetail = {path:string;reports:{name:string;fields:Record<string,unknown>}[]}
 const nav = [{id:'overview',label:'Overview',icon:'◈'},{id:'projects',label:'Projects',icon:'▱'},{id:'assets',label:'Asset library',icon:'▧'},{id:'queue',label:'Studio queue',icon:'⇅'},{id:'tools',label:'Tools',icon:'♫'},{id:'validation',label:'Review & Validation',icon:'✓'},{id:'jobs',label:'Engine jobs',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'system',label:'System',icon:'⚙'}]
-const page = ref('overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
+const page = ref(location.hash.startsWith('#validation')?'validation':'overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
 const projects = ref<Project[]>([]), projectId = ref<number|null>(null)
 const projectForm = ref({name:'',root:'',asset_root:''})
 const selectedProject = computed(()=>projects.value.find(p=>p.id===projectId.value))
@@ -84,7 +84,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <div class="brand"><span class="brandmark">A</span><div><strong>AIStudio</strong><small>CONTROL CENTER</small></div></div>
     <div class="nav-caption">WORKSPACE</div>
     <nav><button v-for="n in nav" :key="n.id" :class="{active:page===n.id}" @click="navigate(n.id)"><span class="nav-icon">{{n.icon}}</span>{{n.label}}</button></nav>
-    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.4 · validation workspace</small></span></div>
+    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.4.1 · validation workspace</small></span></div>
   </aside>
   <main>
     <header class="topbar"><div><small class="eyebrow">STUDIO / {{title.toUpperCase()}}</small><h1>{{title}}</h1></div><div class="header-actions"><select v-model="projectId" aria-label="Project scope"><option :value="null">Shared studio</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}}</option></select><button class="secondary" @click="refreshStatus">↻ Refresh</button></div></header>
@@ -114,7 +114,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
       <div v-if="selectedAsset" class="panel preview"><div class="section-head"><h3>{{selectedAsset.name}}</h3><button class="secondary" @click="selectedAsset=null">Close</button></div><p class="path">{{selectedAsset.path}}</p><img v-if="selectedAsset.kind==='image'" :src="mediaURL(selectedAsset)" class="full-preview"><video v-else-if="selectedAsset.kind==='video'" :src="mediaURL(selectedAsset)" controls preload="metadata" class="full-preview"></video><audio v-else :src="mediaURL(selectedAsset)" controls></audio><p class="muted">{{bytes(selectedAsset.bytes)}} · {{new Date(selectedAsset.modified*1000).toLocaleString()}}</p><h3>Adjacent metadata / QC</h3><p v-if="detailLoading" class="muted">Loading reports…</p><p v-else-if="!detail?.reports.length" class="muted">No supported adjacent report found.</p><details v-for="r in detail?.reports||[]" :key="r.name"><summary>{{r.name}}</summary><pre>{{JSON.stringify(r.fields,null,2)}}</pre></details></div>
       <div class="asset-grid"><button v-for="a in assets" :key="a.path" class="asset-card" @click="openAsset(a)"><div class="thumbnail"><img v-if="a.kind==='image'" :src="mediaURL(a)" loading="lazy" alt=""><span v-else class="media-symbol">{{a.kind==='video'?'▷':'♫'}}</span></div><div class="asset-info"><strong>{{a.name}}</strong><small>{{a.category}} · {{bytes(a.bytes)}}</small><span class="asset-path" :title="a.path">{{a.path}}</span></div></button></div><p v-if="!loading&&!assets.length" class="empty">No matching media files.</p>
     </div>
-    <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" />
+    <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" />
     <EngineTools v-else-if="page==='tools'" :project-id="projectId" :project-name="selectedProject?.name||null" />
     <ValidationWorkspace v-else-if="page==='validation'" :project-id="projectId" :project-name="selectedProject?.name||null" />
     <div v-else-if="page==='jobs'" class="content">

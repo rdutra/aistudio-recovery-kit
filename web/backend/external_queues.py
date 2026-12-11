@@ -60,7 +60,7 @@ def snapshots(state):
     for entry in configured:
         item={"id":entry["id"],"name":text(entry.get("name"),160) or entry["id"],
               "review_url":local_url(entry.get("review_url")),"operations_url":local_url(entry.get("operations_url")),
-              "reachable":False,"rows":[],"counts":{},"unified":entry.get("unified") is True,"capabilities":[a for a in entry.get("actions",[]) if isinstance(a,str) and a in ACTIONS]}
+              "validation_available":isinstance(entry.get("validation_adapter"),str),"reachable":False,"rows":[],"counts":{},"unified":entry.get("unified") is True,"capabilities":[a for a in entry.get("actions",[]) if isinstance(a,str) and a in ACTIONS]}
         try:item.update(sanitize(invoke(state,entry)));item["reachable"]=True
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
             item["error"]="Controller snapshot unavailable; do not assume the queue is empty."
