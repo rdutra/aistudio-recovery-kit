@@ -51,6 +51,7 @@ fi
 (cd "$TOOLS/ACE-Step-1.5" && uv sync)
 
 "$PYTHON" "$ROOT/scripts/install-skills.py"
+"$ROOT/scripts/setup-web.sh"
 
 mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video" "$ROOT/outputs/animations" "$ROOT/outputs/rig-animations" "$ROOT/outputs/vision-validation"
 echo

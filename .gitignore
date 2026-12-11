@@ -48,3 +48,10 @@ backups/
 # Python installer tests and optional local skill analysis
 /scripts/__pycache__/
 /.skills-visualizer/
+
+# Local control center runtime, dependencies and build artifacts
+/.studio/
+/web/backend/.venv/
+/web/backend/__pycache__/
+/web/frontend/node_modules/
+/web/frontend/dist/

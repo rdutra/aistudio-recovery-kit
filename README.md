@@ -38,6 +38,30 @@ divergent entries are never replaced without explicit
 gitignored `backups/skills-*/` directory. Unrelated entries are untouched.
 See [QUICKSTART.md](QUICKSTART.md) for the full factory-reset procedure.
 
+## Control Center (web interface)
+
+The local Vue + FastAPI application provides live engine and resource monitoring,
+registered project directories, searchable media previews, adjacent manifest/QC
+summaries, and inspection of versioned agent skills. The project registry uses
+SQLite under the ignored `.studio/` directory. The UI is intentionally monitoring-only
+for engine jobs; the persistent studio queue and generation submission are future work.
+
+The full installer builds the UI. To add/update just the web application:
+
+```sh
+./install.sh --web-only
+./studio.sh start
+./studio.sh open
+./studio.sh status
+./studio.sh logs
+./studio.sh stop
+```
+
+Default URL: http://127.0.0.1:8420. The server binds only to loopback; LAN access
+is not supported. Stop the web server before rebuilding it, then restart.
+Stopping the web server does not stop generation services or their jobs. See
+[web/README.md](web/README.md) for the API, tests and architecture boundaries.
+
 ## 2. Start and inspect the services
 
 ```sh

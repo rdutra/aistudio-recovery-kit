@@ -32,6 +32,14 @@ open ~/Applications/Pinokio.app
 
 Run `codex` once and sign in with your ChatGPT account. If you use the ChatGPT desktop app, install it separately from [chatgpt.com/download](https://chatgpt.com/download) and sign in there too. Connected plugins, API credentials, and login state are deliberately not copied from the old computer.
 
+## Optional: open the control center
+
+The full installer also builds the web interface. Start it with `./studio.sh start`
+and open `http://127.0.0.1:8420` (or `./studio.sh open`). Use
+`./install.sh --web-only` to update just the web dependencies and frontend after
+stopping the web server. The current version monitors existing engines and assets;
+it does not launch generation jobs.
+
 ## 3. Install the models
 
 Download the Hugging Face models used by sound-effects and music workflows:

@@ -1,0 +1,319 @@
+"""Local-only, game-neutral AIStudio control center (monitoring milestone)."""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.request import urlopen
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+ROOT = Path(__file__).resolve().parents[2]
+STATE = Path(os.environ.get("AISTUDIO_STATE_DIR", str(ROOT / ".studio"))).expanduser().resolve()
+OUTPUTS = ROOT / "outputs"
+SKILLS = ROOT / ".agents/skills"
+DIST = ROOT / "web/frontend/dist"
+PHOSPHENE = "http://127.0.0.1:8198/status"
+ACE = "http://127.0.0.1:8001/health"
+MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":"image/webp",
+         ".gif":"image/gif", ".mp4":"video/mp4", ".webm":"video/webm",
+         ".wav":"audio/wav", ".mp3":"audio/mpeg", ".ogg":"audio/ogg", ".flac":"audio/flac"}
+SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
+REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
+           "validation-report.json", "generation_manifest.json")
+app = FastAPI(title="AIStudio Control Center", version="0.1.0", docs_url=None, redoc_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+
+@app.middleware("http")
+async def protect_local_api(request: Request, call_next):
+    # No cross-origin writes, including requests from untrusted websites.
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.headers.get("x-aistudio") != "1":
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail":"Missing local application header"}, status_code=403)
+        origin = request.headers.get("origin")
+        if origin and origin not in {f"http://{request.headers.get('host')}", f"https://{request.headers.get('host')}"}:
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail":"Cross-origin writes are forbidden"}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@contextmanager
+def db():
+    STATE.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(STATE / "studio.sqlite3", timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE, asset_root TEXT, created_at TEXT NOT NULL)")
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+class ProjectInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    root: str = Field(min_length=1, max_length=4096)
+    asset_root: str | None = Field(default=None, max_length=4096)
+
+
+def directory(value: str) -> Path:
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise HTTPException(422, "Use an absolute directory path or ~/...")
+    try:
+        path = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise HTTPException(422, "Directory does not exist")
+    if not path.is_dir():
+        raise HTTPException(422, "Directory does not exist")
+    return path
+
+
+@app.get("/api/projects")
+def projects():
+    with db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY name COLLATE NOCASE")]
+
+
+@app.post("/api/projects", status_code=201)
+def add_project(payload: ProjectInput):
+    root = directory(payload.root)
+    assets = directory(payload.asset_root) if payload.asset_root else None
+    if not payload.name.strip():
+        raise HTTPException(422, "Project name cannot be blank")
+    if assets and not (assets.is_relative_to(root) or assets.is_relative_to(OUTPUTS.resolve())):
+        raise HTTPException(422, "Asset directory must be inside the project or AIStudio outputs")
+    with db() as conn:
+        try:
+            cur = conn.execute("INSERT INTO projects(name,root,asset_root,created_at) VALUES(?,?,?,?)",
+                               (payload.name.strip(), str(root), str(assets) if assets else None,
+                                datetime.now(timezone.utc).isoformat()))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Project directory is already registered")
+        return dict(conn.execute("SELECT * FROM projects WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+@app.delete("/api/projects/{project_id}")
+def remove_project(project_id: int):
+    with db() as conn:
+        cur = conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+        if not cur.rowcount:
+            raise HTTPException(404, "Project not found")
+    return {"removed": True}  # Never deletes any project files.
+
+
+def probe(url: str):
+    try:
+        with urlopen(url, timeout=6 if url == PHOSPHENE else 2) as response:
+            data = json.loads(response.read(8 * 1024 * 1024))
+            return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def scheduler_state():
+    lock = ROOT / "tools/.gpu-job-scheduler.lock"
+    try:
+        with lock.open("rb") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return "held"
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return "free"
+    except FileNotFoundError:
+        return "not_initialized"
+    except OSError:
+        return "unknown"
+
+
+def select(data, keys):
+    return {k:data[k] for k in keys if isinstance(data, dict) and k in data and isinstance(data[k], (str, int, float, bool, type(None)))}
+
+
+def render_job(item, group):
+    if not isinstance(item, dict):
+        return None
+    p = item.get("progress") or {}
+    params = item.get("params") or {}
+    return {**select(item, ("id","title","status","queued_at","started_at","finished_at","elapsed_sec")),
+            "engine": select(params, ("engine","mode","quality","h3_quality")),
+            "group":group,
+            "progress":select(p, ("phase","phase_label","pct","elapsed_sec","remaining_sec","eta_sec","denoise_step","denoise_total")),
+            "has_error":bool(item.get("error"))}
+
+
+@app.get("/api/status")
+def status():
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        p = pool.submit(probe, PHOSPHENE)
+        a = pool.submit(probe, ACE)
+        ph, ace = p.result(), a.result()
+    raw = ph or {}
+    gpu = select(raw.get("gpu"), ("busy","outside_queue","holder"))
+    memory = select(raw.get("memory"), ("total_gb","used_gb","pressure_pct","swap_gb","pressure_level"))
+    jobs = []
+    if raw.get("current"):
+        jobs.append(render_job(raw["current"], "current"))
+    for group in ("queue", "history"):
+        values = raw.get(group)
+        if isinstance(values, list):
+            jobs.extend(render_job(item, group) for item in values[:50])
+    disk = shutil.disk_usage(ROOT)
+    return {"timestamp":datetime.now(timezone.utc).isoformat(), "scheduler":scheduler_state(),
+            "phosphene":{"reachable":ph is not None, "gpu":gpu, "memory":memory,
+                         **select(raw, ("running","paused","paused_reason"))},
+            "ace_step":{"reachable":ace is not None},
+            "disk":{"free_gib":round(disk.free/2**30,1),"total_gib":round(disk.total/2**30,1)},
+            "jobs":[j for j in jobs if j is not None],
+            "skills":sum((p/"SKILL.md").is_file() for p in SKILLS.iterdir()) if SKILLS.is_dir() else 0}
+
+
+def asset_root(project_id: int | None):
+    if project_id is None:
+        return OUTPUTS.resolve()
+    with db() as conn:
+        row = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not row or not row["asset_root"]:
+        raise HTTPException(404, "No asset directory registered for this project")
+    # Recheck containment if a directory is replaced by a symlink after registration.
+    base = Path(row["asset_root"]).resolve()
+    if str(base) != row["asset_root"] or not (base.is_relative_to(Path(row["root"])) or base.is_relative_to(OUTPUTS.resolve())):
+        raise HTTPException(403, "Registered asset root changed")
+    return base
+
+
+def safe_file(base: Path, relative: str, extensions: set[str] | dict):
+    p = Path(relative)
+    if p.is_absolute() or ".." in p.parts:
+        raise HTTPException(404, "Asset not found")
+    candidate = base / p
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise HTTPException(404, "Asset not found")
+    if not resolved.is_relative_to(base) or resolved.suffix.lower() not in extensions or not resolved.is_file():
+        raise HTTPException(404, "Asset not found")
+    return resolved
+
+
+def kind(path: Path):
+    return MEDIA[path.suffix.lower()].split("/")[0]
+
+
+def scan_assets(base: Path, search: str = "", media_type: str = "", limit: int = 100):
+    items, scanned, truncated = [], 0, False
+    for folder, dirs, files in os.walk(base, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        for name in files:
+            scanned += 1
+            if scanned > 30000:
+                truncated = True
+                break
+            p = Path(folder) / name
+            if p.suffix.lower() not in MEDIA or p.is_symlink():
+                continue
+            rel = str(p.relative_to(base))
+            if search.casefold() not in rel.casefold() or (media_type and kind(p) != media_type):
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            items.append({"path":rel,"name":p.name,"kind":kind(p),"bytes":st.st_size,"modified":st.st_mtime,
+                          "category":p.relative_to(base).parts[0]})
+        if truncated:
+            break
+    items.sort(key=lambda v: (-v["modified"], v["path"]))
+    return {"items":items[:limit],"matched":len(items),"scanned":scanned,"truncated":truncated}
+
+
+@app.get("/api/assets")
+def assets(project_id: int | None = None, q: str = Query("", max_length=200),
+           media_type: str = Query("", pattern="^(|image|audio|video)$"), limit: int = Query(120,ge=1,le=300)):
+    return scan_assets(asset_root(project_id), q, media_type, limit)
+
+
+@app.get("/api/assets/media")
+def media(path: str, project_id: int | None = None):
+    p = safe_file(asset_root(project_id), path, MEDIA)
+    return FileResponse(p, media_type=MEDIA[p.suffix.lower()])
+
+
+@app.get("/api/assets/detail")
+def asset_detail(path: str, project_id: int | None = None):
+    base = asset_root(project_id)
+    p = safe_file(base, path, MEDIA)
+    result = []
+    candidates = dict.fromkeys([p.with_suffix(".json"), *(p.parent/n for n in REPORTS)])
+    for candidate in candidates:
+        try:
+            target = candidate.resolve(strict=True)
+            if not target.is_relative_to(base) or target.stat().st_size > 512*1024:
+                continue
+            data = json.loads(target.read_text())
+            if not isinstance(data, dict):
+                continue
+            # Only small known fields; never expose arbitrary command lines, credentials or paths.
+            fields = select(data, ("id","status","overall_status","approval_status","production_approval","revision",
+                                   "engine","model","preset","seed","fps","frame_count","duration","width","height","loop"))
+            checks = data.get("checks")
+            if isinstance(checks, list):
+                fields["checks"] = [select(c, ("id","name","status","severity")) for c in checks[:100] if isinstance(c, dict)]
+            result.append({"name":target.name,"fields":fields})
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return {"path":path,"reports":result}
+
+
+@app.get("/api/skills")
+def skills():
+    entries = []
+    if SKILLS.is_dir():
+        for directory in sorted(SKILLS.iterdir()):
+            p = directory / "SKILL.md"
+            if directory.is_symlink() or not p.is_file():
+                continue
+            text = p.read_text(encoding="utf-8")
+            header = text.split("---", 2)
+            desc = ""
+            if len(header) == 3:
+                m = re.search(r"(?m)^description:\s*(.*(?:\n[ \t]+[^\n]*)*)", header[1])
+                if m:
+                    desc = " ".join(m.group(1).replace(">", "", 1).split())[:400]
+            installed = Path.home()/".agents/skills"/directory.name
+            entries.append({"name":directory.name,"description":desc,
+                            "linked":installed.is_symlink() and installed.resolve()==directory.resolve()})
+    return entries
+
+
+@app.get("/api/skills/{name}")
+def skill(name: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        raise HTTPException(404, "Skill not found")
+    p = safe_file(SKILLS.resolve(), f"{name}/SKILL.md", {".md"})
+    return {"name":name,"markdown":p.read_text(encoding="utf-8")[:150000]}
+
+
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
