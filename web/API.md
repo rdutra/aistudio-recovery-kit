@@ -1,6 +1,6 @@
 # AIStudio local API and adapter contracts
 
-[Operator guide](README.md) · [Operations and recovery](OPERATIONS.md)
+[HTML instruction manual](../docs/instruction-manual.html) · [Operator guide](README.md) · [Operations and recovery](OPERATIONS.md)
 
 The control center serves a local JSON HTTP API at
 `http://127.0.0.1:8420/api`. Use the configured port if changed. This is
@@ -126,8 +126,8 @@ All paths below are relative to `/api`.
 | GET /validation/{source}/operations | Diagnostic snapshot with redacted logs |
 
 Project engine values: `generic`, `godot`, `unity`, `unreal`, `phaser`,
-`gamemaker`, `renpy`, `custom`. The choice controls UI recommendations, not
-queue dispatch or automatic skill installation.
+`gamemaker`, `renpy`, `custom`. The choice controls UI recommendations and Godot publication eligibility,
+not queue dispatch or automatic skill installation.
 
 For bodyless POSTs send the local header; for Resume use an explicit JSON
 body such as `{"reconciled":false}`. Queue reorder requires the full
@@ -227,9 +227,9 @@ cancel_active and review actions. The action invocation is
 `python <adapter> action`, JSON on stdin, JSON result with ok and
 message/error. Capability allowlisting, snapshot-token checks,
 source locks and dependency-safe phases remain necessary. Unified
-sources use the SQLite queue for dispatch controls. The old source
-candidate/action interface remains compatibility support; new
-review integrations should use the structured validation protocol.
+sources use the SQLite queue for dispatch controls. The old source candidate/action interface remains compatibility support.
+Sources with an integrated validation adapter must use the structured
+validation protocol for review decisions.
 
 ## Validation adapters
 
@@ -253,7 +253,8 @@ or `ok: false, error: ...`. Supported operations:
 - operations: return operations with bounded, redacted diagnostic logs.
 
 The API checks safe paths and evidence digests, and displays reports
-as text. The adapter owns source-specific correctness and authorization.
+as text. The adapter owns source-specific decision eligibility and correctness.
+There is no owner PIN in the integrated localhost workflow.
 Use one shared native ledger; do not create a second owner approval
 record for the same revision. Pose adoption must coordinate with
 dispatch/controller locks. Classify ambient effects as in-game

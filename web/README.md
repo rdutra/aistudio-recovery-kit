@@ -1,6 +1,6 @@
 # AIStudio Control Center — v0.8.0
 
-[Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
+[HTML instruction manual](../docs/instruction-manual.html) · [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
 The local Vue 3 / TypeScript frontend and FastAPI backend provide a unified
 production workspace over the existing AIStudio tools. SQLite persists the
@@ -39,7 +39,9 @@ generation. See [operations](OPERATIONS.md) for safe updates and shutdown.
 | Skills | Browse skill families, engine recommendations and symlink registration |
 | System | Resource and service status |
 
-Project selection scopes direct submissions and relevant media/review views.
+Project selection scopes direct submissions, the reference browser, coverage,
+asset library and direct review. Native production sources are selected
+separately; publishing checks the source-to-project binding.
 The queue itself is global across projects. Registering a directory does
 not automatically discover every animation requirement or import a game
 production scheduler. That requires a trusted project adapter.
@@ -50,7 +52,8 @@ The project registration form stores the target engine in SQLite. Existing
 projects migrate to Generic unless explicitly assigned an engine; the project
 card can change that selection without re-registering the directory or changing
 its ID. Supported selections: Generic, Godot, Unity, Unreal, Phaser, GameMaker,
-Ren'Py and Custom. These are metadata, not installed game engine integrations.
+Ren'Py and Custom. These are metadata; only Godot enables publication. Onboarding never
+installs an engine or changes game files.
 
 The Skills page defaults to families recommended for the selected project and
 can browse all families. The versioned `.agents/skill-packs.json` defines all
@@ -84,12 +87,13 @@ engine availability.
 |---|---|---|
 | Image | Prompt, seed, small aspect, optional reference | FLUX 3 Klein Q4 image |
 | Video | Prompt, LTX text/image-to-video or H3 start/end keyframes, quality, seed | Video candidate |
-| Registered animation | JSON spec matching the existing animation schema | H3/LTX source and registered sprites, technical QC |
+| Registered animation | Visual editor or JSON spec matching the existing animation schema | H3/LTX source and registered sprites, technical QC |
 | Music | Prompt, 5–120 s | ACE-Step music |
 | SFX | Prompt, 0.5–15 s | AudioGen WAV |
 
 Provider capabilities constrain the submitted presets. Direct animation
-uses the existing spec and processor; the UI does not include an automatic Terra loop or CPU cutout-rig submission adapter.
+uses the existing spec and processor; the visual editor is an authoring and
+admission layer, not an automatic Terra loop or CPU cutout-rig submission adapter.
 The standalone tools remain available for those workflows.
 
 Input files are scoped to the selected project or shared outputs.
@@ -167,7 +171,8 @@ review HTTP server is needed. It has three views:
   and sequences, restart/full-size previews, atlases, contact sheets,
   canonical poses, supported pose-pair decisions, technical/semantic
   reports, and revision history. Source decisions use the original
-  revision-bound ledger. Already-decided revisions are read-only.
+  revision-bound ledger. Already-decided revisions cannot be re-reviewed;
+  eligible approved candidates can be published.
   Blocked standalone poses are not automatically eligible for approval.
 - **Studio candidates:** direct jobs awaiting approval, including image,
   video, animation and audio media. Approval is bound to the artifact
@@ -177,6 +182,8 @@ review HTTP server is needed. It has three views:
 - **Operations & diagnostics:** source controller state, resource and
   budget telemetry and redacted logs, available directly on localhost. Open `/#validation/operations` directly if desired.
 
+The localhost review workspace requires no PIN for decisions or redacted
+diagnostic logs. Explicit confirmation and revision checks remain.
 Production evidence media are hash-verified; report reads require
 membership in the current evidence bundle and matching digest.
 Decisions are checked against current state and evidence, and supported
@@ -218,8 +225,8 @@ origin checks, CSP, bounded/redacted logs and path containment.
 No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
-Not yet implemented: automatic
-automatic game-engine discovery, non-Godot publishing, unified cross-source historical
+Not yet implemented: automatic game-engine discovery, non-Godot publishing,
+canonical Character & Style Library, complete dependency graphs, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
 engine support is discovered at runtime; the available queue features
@@ -246,7 +253,7 @@ or proof that an execution path is exercised. Playtest recording is explicit
 and binds to the current evidence digest; changes invalidate that observation.
 Technical status and owner visual approval are separate from integration.
 
-A generic project starts with no requirements. The current local Godot project
+Every newly registered project starts with no declared requirements. The current local Godot project
 has an explicitly mapped initial registry, populated by a local seed script.
 There is no universal Godot parser, automatic scene discovery, or complete
 asset-dependency graph yet. The generic registry can be used by other engines
@@ -266,7 +273,8 @@ automatically publishes a file.
 
 Complete registered motion families export RGBA atlases, provenance manifests
 and a Godot 4 SpriteFrames resource. Without a local mapping the export is
-standalone under the project asset directory (or assets/aistudio), and gameplay
+standalone under the project asset directory's `aistudio/` subdirectory
+(default `assets/aistudio/`), and gameplay
 binding remains separate. Direct attempts export approved media and a
 publication manifest; source video/GIF formats may require conversion before
 Godot can play them. Direct animation export does not synthesize a SpriteFrames
@@ -279,7 +287,8 @@ Mappings pin the approved family hash and original target file hashes. The
 publisher refuses unexpected changes and name collisions; it does not infer
 gameplay code edits. Only explicitly mapped complete families support existing
 runtime integration. A new approved revision requires review/update of its
-mapping. The local waiter left gait mapping is the first example.
+mapping. The local waiter left gait mapping is the first example; its publication
+and static bindings were verified. Full visual playtesting remains separate.
 
 Preview and apply re-check source approval, hashes and Godot project identity.
 Apply verifies the plan digest, serializes writes per project and saves

@@ -1,6 +1,8 @@
 # Game character animation generator
 
-For coordinated production, prefer **Studio queue → Registered animation** with a validated JSON specification. The independent worker uses this generator for direct submissions; project adapters can retain their own semantic and owner-review gates. See [Control Center](../../web/README.md). CLI examples below are standalone and do not automatically enter the queue.
+For coordinated production, prefer **Animation editor** to build and validate a
+new specification visually, or **Studio queue → Registered animation** with
+an existing validated JSON specification. The independent worker uses this generator for direct submissions; project adapters can retain their own semantic and owner-review gates. See [Control Center](../../web/README.md) and [HTML instruction manual](../../docs/instruction-manual.html). CLI examples below are standalone and do not automatically enter the queue.
 
 **Backend selection:** Prefer registered H3 keyframes for full-frame illustrated motion and the CPU-only [cutout rig renderer](../rig-animation/README.md) for suitable modular or mechanical animations. Choose based on the project art direction and motion requirements. Both produce review packs, not production approval.
 

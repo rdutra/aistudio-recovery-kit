@@ -20,7 +20,11 @@ revision-bound owner decisions; never create duplicate approval records.
 Technical and semantic validation are separate from owner playback and
 in-game acceptance. Ambient effects require evaluation in the composed
 scene, not isolated texture approval. The retired port 8765 server is
-not required. See `~/AIStudio/web/README.md` and `~/AIStudio/web/API.md`.
+not required. The integrated review is PIN-free on localhost. See
+`~/AIStudio/web/README.md` and `~/AIStudio/web/API.md`.
+Use the coverage registry to reconcile declared requirements and static
+bindings; never record playtests from static evidence alone. Godot publication
+is a separate explicit preview/apply action for eligible approved assets.
 
 ## Workflow
 

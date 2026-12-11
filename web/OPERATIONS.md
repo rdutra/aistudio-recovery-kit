@@ -39,7 +39,9 @@ The portable Git repository is not a full backup of a production studio.
 |---|---|
 | `.studio/studio.sqlite3` | Projects, queue order, attempts, events, direct approvals, engine preferences, coverage requirements/playtest records and imported production catalog |
 | `.studio/job-inputs/` | Immutable input snapshots for direct jobs and retries |
-| `.studio/adapters/`, `.studio/external-queues.json` | Trusted local production and validation adapter scripts/configuration |
+| `.studio/adapters/`, `.studio/external-queues.json` | Trusted local production, validation and coverage adapter scripts/configuration |
+| `.studio/godot-publishing.json` | Explicit revision-pinned Godot integration mappings |
+| `.studio/publications/` | Publication receipts and original replaced files |
 | `outputs/studio-jobs/` | Direct attempts, logs, media, manifests and production adapter request/result files |
 | Other `outputs/` directories | Standalone outputs and source-specific revisions, reference art, manifests, reports, recovery state and review ledgers |
 | Game repository and local controller code | Game assets, runtime bindings, production requirements, project-specific scripts and runbook |
@@ -74,7 +76,8 @@ PY
 
 For a full restore, install the portable repository and tools first. With
 both studio processes stopped, restore the consistent database, snapshots,
-outputs, local adapters and their original project/controller paths. Many
+outputs, local adapters, publishing mappings/receipts and their original
+project/controller paths. Many
 stored inputs and manifest references are absolute. Restore the same
 `~/AIStudio` path or explicitly migrate references and verify hashes; do not
 blindly rewrite history. Do not restore stale PID files as evidence of live
@@ -109,6 +112,10 @@ adapter. No new installation automatically recreates local controller code.
 | Sound effects wait | AudioGen enabled state, installed weights and Phosphene telemetry |
 | Generation fails / media absent | Attempt log, provider receipt, generation failure record, exact source and output revision |
 | Approval refused | Refresh exact candidate and verify digest, existing owner decision or technical blocker |
+| Animation editor validation fails | Check source images, alpha/green corners, palette, cell/anchor and endpoint rules; revalidate changed inputs |
+| Godot publishing disabled | Select a Godot project and eligible approved asset; check project.godot and project-local asset directory |
+| Publication conflict | Refresh preview, inspect exact approval, target hashes, mapping and unresolved receipts |
+| Coverage gap after publication | Reconcile; inspect manifest paths, provenance and static probes; standalone export does not wire gameplay |
 | Imported task superseded | Source work key changed or no longer eligible; inspect production catalog instead of regenerating blindly |
 | Recovery hold | Inspect orphan processes and exact provider state, preserve artifacts, acknowledge reconciliation only after safe terminal/idle confirmation |
 
@@ -160,8 +167,12 @@ Direct studio attempts and source-specific assets have separate review
 ledgers. The Review & Validation workspace uses the appropriate ledger and
 digest checks. A valid owner decision is not permission to bypass technical
 or semantic gates. Ambient effects are tested in context in the target game engine; an
-isolated contact sheet cannot certify playback. No automatic publication,
-game import, or gameplay coverage reconciliation is implemented.
+isolated contact sheet cannot certify playback. The local review workspace is
+PIN-free. Approval does not automatically publish. Explicit Godot publication
+is available for eligible assets; only trusted mapped integrations edit
+existing runtime resources. Reconcile Animation coverage after publishing,
+then record actual game playtests separately. Other engine publishing,
+automatic scene discovery and automated visual verification are not implemented.
 
 The old review HTTP server on port 8765 has been retired for the current
 integrated local deployment. Use `http://127.0.0.1:8420/#validation` or
@@ -173,6 +184,8 @@ may be retained for archival recovery; LAN review has not been migrated.
 
 Keep the studio bound to loopback. The application is designed for a
 trusted single-user workstation, not an authenticated multi-user service.
+Never expose the PIN-free interface through a LAN listener, proxy, port
+forward or tunnel. Keep local mutation and origin guards intact.
 Keep state backups private; never commit secrets, PID files,
 generated assets or local adapters to the portable repository. Model terms
 are independent of the tool license. In particular, AudioGen Medium model
@@ -183,7 +196,7 @@ does not mean every validation step is offline.
 
 ## Publication recovery
 
-Back up .studio/godot-publishing.json and .studio/publications/ with project
+Back up `.studio/godot-publishing.json` and `.studio/publications/` with project
 state. Each receipt records original and published SHA-256 values and status;
 replaced files are retained in the receipt directory under before/ using the
 project-relative paths. Publication is serialized by project. If a failure

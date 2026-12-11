@@ -6,9 +6,11 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.8.0**, including the visual Animation Editor, Godot publishing, the Animation Coverage Registry, engine-aware project onboarding, skill families,
-the native Review & Validation workspace and queue engine/asset labels.
+**Current release: v0.8.0.** Visual animation authoring, engine-aware projects,
+selectable skill families, a unified generation queue, PIN-free localhost review,
+explicit Godot publishing and animation coverage reconciliation.
 
+- [HTML instruction manual](docs/instruction-manual.html) — complete visual operator guide
 - [Quickstart: install, restore and first job](QUICKSTART.md)
 - [Control Center: operator guide](web/README.md)
 - [Local API and adapter contract](web/API.md)
@@ -30,29 +32,35 @@ Open [AIStudio](http://127.0.0.1:8420). For a fresh Mac, follow the
 [Quickstart](QUICKSTART.md) for prerequisites, Codex sign-in and Pinokio /
 Phosphene model installation. The full installer provisions the tool
 environments, builds the web UI and registers all 39 versioned skills by default.
-Use `./install.sh --engine generic` for an engine-neutral installation (24 skills). It does
-not install game-specific production adapters, download every model, or restore
+Use `./install.sh --engine generic` for the 24 non-Godot-family skills.
+The installer does not install game-specific production adapters, download every model, or restore
 private credentials. Keep the primary checkout at `~/AIStudio`.
 
 ### Daily workflow
 
 1. Start Phosphene from Pinokio and confirm its status in **Overview**.
 2. Register a game under **Projects**, choose its target engine, or use Shared studio.
-3. Submit images, video or existing registered animation specifications in **Studio
-   queue**, or create a specification visually in **Animation editor**. For audio, open **Tools**, start ACE-Step or enable AudioGen and
-   enter a prompt and duration.
+3. Submit images, video or existing JSON specifications in **Studio queue**,
+   or use **Animation editor** to create and validate a motion visually.
+   For audio, open **Tools**, start ACE-Step or enable AudioGen and enter
+   a prompt and duration.
 4. Inspect engine/type labels, reorder pending jobs, and resume the queue.
    A new database starts paused; subsequent restarts preserve queue state.
 5. Inspect candidate playback, technical reports and available owner decisions
-   in **Review & Validation**. For Godot projects, preview and explicitly publish eligible approved assets from Review & Validation. Other engines remain export/manual integration workflows. Reconcile declared requirements in **Animation coverage** to inspect missing assets, revision conflicts, static binding evidence and explicit playtest records.
-   Ambient effects are evaluated in the composed game scene, not by standalone
-   layer approvals.
+   in **Review & Validation**; no PIN is required on localhost. Ambient effects
+   are evaluated in the composed scene, not by standalone layer approvals.
+6. For Godot projects, preview and explicitly publish eligible approved
+   assets. Other engines have publishing disabled. Mapped integrations update
+   known gameplay bindings; unmapped exports remain standalone.
+7. Reconcile declared requirements in **Animation coverage** to inspect
+   missing assets, revision conflicts and static bindings. Record actual
+   game playtests separately.
 
 | Asset | Engine | Submission |
 |---|---|---|
 | Image / character pose | FLUX 3 Klein Q4 | Prompt, optional reference, seed, aspect |
 | Video | LTX 2.5 / Hailuo H3 | T2V, I2V or start/end keyframes |
-| Registered character animation | LTX / H3 | JSON spec, reference/palette/anchor and technical QC |
+| Registered character animation | LTX / H3 | Visual editor or JSON spec; references, palette, anchor and technical QC |
 | Music | ACE-Step 1.5 | Prompt and duration |
 | Sound effect | AudioGen | Prompt and duration |
 | Existing project production task | Adapter-declared engine / CPU | Import from a trusted local production adapter |
@@ -91,8 +99,9 @@ if changing its default port.
 
 Project onboarding supports Generic (default), Godot, Unity, Unreal Engine,
 Phaser, GameMaker, Ren'Py and Custom. The engine is editable project metadata:
-it selects recommended skill families, not the generation backend. No engine
-installation, automatic importer or project file changes are performed.
+it selects recommended skill families and gates explicit Godot publishing,
+not the generation backend. Onboarding itself never installs an engine,
+imports assets or modifies game files.
 
 | Family | Skills | Scope |
 |---|---:|---|
@@ -252,8 +261,9 @@ See [sprite processing](tools/sprite-processor/README.md),
 ## Agent skills
 
 All 39 portable skills have a single source of truth:
-[`.agents/skills/`](.agents/skills/). This includes six AIStudio production
-skills, 32 Godot/game-development skills and the `find-skills` utility.
+[`.agents/skills/`](.agents/skills/). The [family catalog](.agents/skill-packs.json) classifies six AIStudio production
+skills, 17 general game-development skills, 15 Godot skills and the
+`find-skills` utility.
 The old `skills/` path is a compatibility symlink. The installer links
 each complete skill folder into `~/.agents/skills` (or `AGENTS_SKILLS_DIR`).
 Do not run third-party skill updaters on these managed symlinks; update the
@@ -272,7 +282,8 @@ From AIStudio, run `dmux` or `codex`. Ask the agent to use
 Prefer the [queue API](web/API.md) for supported production requests.
 The skills also describe the standalone tools, outputs and limits; direct CLI
 work does not automatically appear in the managed queue.
-They never publish assets directly into a game repository.
+Never publish without explicit authorization; use the revision-bound
+Godot publishing workflow for eligible managed assets.
 
 ## Tests and pre-commit checks
 
@@ -301,13 +312,14 @@ GPU jobs. Local controllers may add project-specific integration tests.
 The portable repository contains clients, skills, setup scripts, schemas, web
 application, reusable adapter contracts and synthetic test fixtures. The ignored
 `.studio/` directory contains SQLite state, immutable direct-job inputs, local
-adapter scripts and configuration, service logs and runtime process files.
+adapter scripts and configuration, Godot publishing mappings/receipts/backups,
+service logs and runtime process files.
 `outputs/` contains generated media and project production state. Local project
 controllers, runbooks and review ledgers are not installed by a new clone.
 
 Keep those local assets and their game repository backed up together. See
 [operations and recovery](web/OPERATIONS.md) for the backup and restore boundary.
-Never commit credentials, PINs, model caches, generated assets, personal paths
+Never commit credentials, legacy PIN files, model caches, generated assets, personal paths
 or local production state. Third-party skills remain pinned with their license
 and provenance records. No historical approval or generated asset is restored
 merely by cloning this repository.

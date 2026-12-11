@@ -13,7 +13,10 @@ Run the studio tool commands from the primary checkout at `~/AIStudio` (not the 
 
 For production work coordinated by AIStudio, prefer the supported submission
 through Studio queue / Tools or the local API documented in
-`~/AIStudio/web/API.md` (port 8420). Submit kind `animation` with the validated JSON `spec_path`. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. CPU rigs and the standalone autonomous semantic-correction pipeline are not direct queue submission types.
+`~/AIStudio/web/API.md` (port 8420). Submit kind `animation` with the validated JSON `spec_path`, or use the
+Animation editor to author, preflight and enqueue the spec. Agents can use
+the editor validate/submit API for its supported subset. Offline validation
+is not a live capability check or a finalized motion family. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. CPU rigs and the standalone autonomous semantic-correction pipeline are not direct queue submission types.
 Record the returned attempt ID, respect the existing queue order and pause
 state, and inspect the final candidate in Review & Validation. A submission
 is not a completed asset or an approval. Do not resume a paused queue or
@@ -31,7 +34,8 @@ For full-frame illustrated characters, prefer Phosphene H3 keyframes for locomot
 
 ## Video backend (complex acting and appropriate artwork)
 
-Use the repository orchestrator at `tools/game-animation/generate_game_animation.py`. It prepares a reviewed starting image, builds a character-focused prompt, submits image-to-video only through the shared scheduler, then runs the existing sprite processor and QA framework. It never publishes into a game repository.
+Use the repository orchestrator at `tools/game-animation/generate_game_animation.py`. It prepares a reviewed starting image, builds a character-focused prompt, submits image-to-video only through the shared scheduler, then runs the existing sprite processor and QA framework. The generator never publishes into a game repository. The separate Godot
+publishing workflow requires explicit authorization and exact approved evidence.
 
 ## Required inputs
 

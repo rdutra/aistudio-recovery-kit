@@ -1,6 +1,7 @@
 # AIStudio Quickstart
 
-Install, restore and run AIStudio on an Apple Silicon Mac. Skip prerequisites
+Install, restore and run AIStudio on an Apple Silicon Mac.
+See the [HTML instruction manual](docs/instruction-manual.html) for all workflows. Skip prerequisites
 that are already installed. For normal day-to-day use, start at step 4.
 
 ## 1. Install prerequisites and clone
@@ -99,7 +100,7 @@ stored under `outputs/studio-jobs/<attempt-id>/`. Check execution logs or
 the worker message if the job waits.
 
 For video, select LTX T2V/I2V or H3 keyframes; H3 needs both start and end
-images. For registered character animation, submit a validated JSON spec
+images. For registered character animation, use **Animation editor** or submit a validated JSON spec
 (see [animation guide](tools/game-animation/README.md)). Paths must be
 absolute or `~/...` and inside the chosen project or shared outputs.
 
@@ -113,6 +114,15 @@ For audio, open **Tools**:
 
 All five direct submission types share one dispatch order. The current
 resource gate requires Phosphene telemetry even for audio work.
+
+### Create a registered animation without writing JSON
+
+Select a project, open Animation editor, choose a motion template, browse
+the starting pose and fixed RGB palette, select LTX or H3 and configure the
+cell size, anchor and FPS. Validate specification, inspect the generated
+prompt/warnings, then Add to queue. H3 loop candidates use identical start
+and end references. Validation does not launch a render. Existing JSON specs
+can still be submitted directly in Studio queue.
 
 ## 6. Manage and review work
 
@@ -128,9 +138,13 @@ digest-bound approval record. Visual acceptance does not replace technical
 QA, semantic QA, loop checks, import or playtesting. Ambient effects belong
 in in-game validation, not isolated-texture approval.
 
-For a Godot project, inspect an approved candidate and use Preview publication
-then Publish to project. Only configured mappings update existing gameplay;
-other approved candidates export standalone resources or media.
+For a registered Godot project with a real `project.godot`, inspect an
+eligible approved candidate and use **Preview publication**, inspect the file
+changes, then confirm **Publish to project**. Other engine profiles have the
+button disabled. Only configured mappings update existing gameplay; unmapped
+complete families export standalone SpriteFrames and direct attempts export
+media only. Replaced files and receipts are retained under
+`.studio/publications/`. Let Godot reimport, reconcile coverage and playtest.
 
 Open Animation coverage after selecting a project to register requirements,
 compare installed atlas evidence and record actual in-game playtests. Coverage
@@ -169,7 +183,8 @@ For updates: pause the queue, let the active attempt drain, stop the worker,
 verify it is stopped, then stop the web server, run `./install.sh --web-only`
 and start the studio. Resume explicitly once verified.
 
-Back up `.studio/`, `outputs/`, local controller code and project data
+Back up `.studio/` (including publishing mappings and receipts),
+`outputs/`, local controller code and project data
 before a reset. Git alone restores tools, skills and schemas, not queued
 work, model caches, approval history or generated assets. See
 [backup and recovery](web/OPERATIONS.md) before copying SQLite or restoring
@@ -177,13 +192,3 @@ a production adapter. The retired port 8765 review server is not required.
 
 For detailed commands and troubleshooting, see [README.md](README.md),
 [Control Center](web/README.md) and [operations](web/OPERATIONS.md).
-
-
-### Create a registered animation without writing JSON
-
-Select a project, open Animation editor, choose a motion template, browse
-the starting pose and fixed RGB palette, select LTX or H3 and configure the
-cell size, anchor and FPS. Validate specification, inspect the generated
-prompt/warnings, then Add to queue. H3 loop candidates use identical start
-and end references. Validation does not launch a render. Existing JSON specs
-can still be submitted directly in Studio queue.
