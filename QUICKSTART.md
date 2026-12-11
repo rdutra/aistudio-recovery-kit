@@ -128,6 +128,10 @@ digest-bound approval record. Visual acceptance does not replace technical
 QA, semantic QA, loop checks, import or playtesting. Ambient effects belong
 in in-game validation, not isolated-texture approval.
 
+For a Godot project, inspect an approved candidate and use Preview publication
+then Publish to project. Only configured mappings update existing gameplay;
+other approved candidates export standalone resources or media.
+
 Open Animation coverage after selecting a project to register requirements,
 compare installed atlas evidence and record actual in-game playtests. Coverage
 findings do not modify the generation queue.

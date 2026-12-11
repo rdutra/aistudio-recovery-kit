@@ -6,7 +6,7 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.6.1**, including the Animation Coverage Registry, engine-aware project onboarding, skill families,
+**Current release: v0.7.0**, including the Animation Coverage Registry, engine-aware project onboarding, skill families,
 the native Review & Validation workspace and queue engine/asset labels.
 
 - [Quickstart: install, restore and first job](QUICKSTART.md)
@@ -44,7 +44,7 @@ private credentials. Keep the primary checkout at `~/AIStudio`.
 4. Inspect engine/type labels, reorder pending jobs, and resume the queue.
    A new database starts paused; subsequent restarts preserve queue state.
 5. Inspect candidate playback, technical reports and available owner decisions
-   in **Review & Validation**. Import approved assets into the game separately. Reconcile declared requirements in **Animation coverage** to inspect missing assets, revision conflicts, static binding evidence and explicit playtest records.
+   in **Review & Validation**. For Godot projects, preview and explicitly publish eligible approved assets from Review & Validation. Other engines remain export/manual integration workflows. Reconcile declared requirements in **Animation coverage** to inspect missing assets, revision conflicts, static binding evidence and explicit playtest records.
    Ambient effects are evaluated in the composed game scene, not by standalone
    layer approvals.
 

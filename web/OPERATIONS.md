@@ -179,3 +179,18 @@ are independent of the tool license. In particular, AudioGen Medium model
 weights have non-commercial restrictions. Codex/Terra semantic review may
 send scoped evidence to a remote authenticated provider; local generation
 does not mean every validation step is offline.
+
+
+## Publication recovery
+
+Back up .studio/godot-publishing.json and .studio/publications/ with project
+state. Each receipt records original and published SHA-256 values and status;
+replaced files are retained in the receipt directory under before/ using the
+project-relative paths. Publication is serialized by project. If a failure
+leaves a prepared or rollback_incomplete receipt, inspect the actual files
+against the recorded before/after hashes. Restore replaced files only if their
+current contents match the failed publication, and remove newly created files
+only when their hashes match; preserve unrelated concurrent edits. Keep the
+receipt and record reconciliation before allowing a new publication. There is
+no automatic crash recovery or UI undo. After a successful publication allow
+Godot to reimport, reconcile coverage, and playtest the actual scene.

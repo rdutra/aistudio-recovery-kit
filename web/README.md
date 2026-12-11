@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.6.1
+# AIStudio Control Center — v0.7.0
 
 [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -219,7 +219,7 @@ No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
 Not yet implemented: visual animation-spec authoring, automatic
-automatic game-engine discovery and publication, unified cross-source historical
+automatic game-engine discovery, non-Godot publishing, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
 engine support is discovered at runtime; the available queue features
@@ -252,3 +252,41 @@ There is no universal Godot parser, automatic scene discovery, or complete
 asset-dependency graph yet. The generic registry can be used by other engines
 with the same registered atlas convention and project-relative probes. New
 engine-specific interpretation belongs in adapters, not in the core.
+
+
+## Godot publishing
+
+Select a registered Godot project and open Review & Validation. The Publish
+to Godot panel is visible on inspected candidates, disabled for other engine
+profiles and unapproved or incomplete candidates. Select an approved complete
+production motion family or an approved direct studio attempt. Preview
+publication lists exact target paths, creates/replacements and integration
+scope. Confirm Publish to project to write the previewed revision. No approval
+automatically publishes a file.
+
+Complete registered motion families export RGBA atlases, provenance manifests
+and a Godot 4 SpriteFrames resource. Without a local mapping the export is
+standalone under the project asset directory (or assets/aistudio), and gameplay
+binding remains separate. Direct attempts export approved media and a
+publication manifest; source video/GIF formats may require conversion before
+Godot can play them. Direct animation export does not synthesize a SpriteFrames
+resource from arbitrary source outputs. The chosen asset root must be inside the
+project. A real project.godot file is required.
+
+A trusted local mapping in .studio/godot-publishing.json can target an existing
+SpriteFrames resource, atlas paths, index and exact script substitutions.
+Mappings pin the approved family hash and original target file hashes. The
+publisher refuses unexpected changes and name collisions; it does not infer
+gameplay code edits. Only explicitly mapped complete families support existing
+runtime integration. A new approved revision requires review/update of its
+mapping. The local waiter left gait mapping is the first example.
+
+Preview and apply re-check source approval, hashes and Godot project identity.
+Apply verifies the plan digest, serializes writes per project and saves
+original files plus a publication receipt under .studio/publications/.
+A failed write attempts rollback; unresolved receipts block another attempt.
+Exact repeated publication is idempotent while all output bytes match.
+Close the running game or avoid concurrent edits of mapped files during
+publication; Godot must reimport changed textures. Reconcile Animation
+coverage after publishing and record actual playtesting separately. There is
+no automatic full-project import, visual verification, or one-click undo yet.

@@ -33,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.6.1", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.7.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -548,6 +548,24 @@ def coverage_playtest(project_id:int,payload:CoveragePlaytest):
         if not current or coverage.Requirement.model_validate_json(current[0]).model_dump()!=coverage.Requirement.model_validate({k:row[k] for k in coverage.Requirement.model_fields}).model_dump():raise HTTPException(409,"Requirement changed")
         c.execute("UPDATE coverage_requirements SET playtest_digest=?,playtest_note=?,playtested_at=? WHERE project_root=? AND id=?",(payload.digest,payload.note,datetime.now(timezone.utc).isoformat(),p["root"],payload.id))
     return {"recorded":payload.id}
+
+
+import godot_publishing as publisher
+class PublishRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    source:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+    item:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,200}$")
+    digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+class PublishApply(PublishRequest):
+    plan_digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+
+@app.post("/api/projects/{project_id}/publishing/preview")
+def publishing_preview(project_id:int,payload:PublishRequest):
+    return validation_call(publisher.preview,studio_store(),coverage_project(project_id),payload.source,payload.item,payload.digest)
+
+@app.post("/api/projects/{project_id}/publishing/apply")
+def publishing_apply(project_id:int,payload:PublishApply):
+    return validation_call(publisher.publish,studio_store(),coverage_project(project_id),payload.source,payload.item,payload.digest,payload.plan_digest)
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

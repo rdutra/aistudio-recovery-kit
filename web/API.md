@@ -88,6 +88,8 @@ All paths below are relative to `/api`.
 | POST /projects | name, root, optional asset_root and engine (default generic) |
 | POST /projects/{project_id}/engine | engine: change target engine metadata |
 | DELETE /projects/{project_id} | Unregister; does not delete project files |
+| POST /projects/{project_id}/publishing/preview | source, item, digest; preview exact Godot publication |
+| POST /projects/{project_id}/publishing/apply | source, item, digest, plan_digest; confirm publication |
 | GET /projects/{project_id}/coverage | Reconcile coverage requirements with current evidence |
 | POST /projects/{project_id}/coverage/requirements | Upsert explicit requirement by stable ID |
 | POST /projects/{project_id}/coverage/playtest | Record an explicit playtest observation for the current evidence digest |
@@ -276,3 +278,21 @@ receives `{ "project_root": "..." }` on stdin and prints a JSON object with
 `status`, `decision` and optional `review_hash`. It must be read-only and must
 not start the controller. Missing source evidence is reported separately.
 Project-specific requirement mappings and seed scripts are local configuration.
+
+
+## Godot publication contract
+
+Both endpoints require a registered Godot profile and an existing project.godot.
+source=studio refers to an approved direct attempt ID and artifact digest.
+For production use the registered source ID, item ID and current validation
+detail digest. The source registration must bind publishing_project_root and
+project_id to the selected project. Its validation adapter supports
+publish_evidence with id and digest; it returns ok, folder, review and family
+after revalidating exact native approval and complete technical family checks.
+Source files must stay under shared outputs. No client-supplied filesystem
+paths, patches or commands are accepted. The publisher generates standalone
+SpriteFrames or uses a local, revision-pinned mapping. The apply payload adds
+plan_digest from preview. A stale source or target returns a conflict.
+A successful response includes status, details, file hashes and receipt path;
+coverage is reconciled separately. The local operator owns mappings and
+backup restoration. Other engines are rejected at the API, not only in the UI.

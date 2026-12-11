@@ -98,7 +98,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <div class="brand"><span class="brandmark">A</span><div><strong>AIStudio</strong><small>CONTROL CENTER</small></div></div>
     <div class="nav-caption">WORKSPACE</div>
     <nav><button v-for="n in nav" :key="n.id" :class="{active:page===n.id}" @click="navigate(n.id)"><span class="nav-icon">{{n.icon}}</span>{{n.label}}</button></nav>
-    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.6.1 · coverage registry</small></span></div>
+    <div class="sidebar-footer"><div class="dot" :class="{offline:!status||!!statusError}"></div><span>Local workspace<small>v0.7 · Godot publishing</small></span></div>
   </aside>
   <main>
     <header class="topbar"><div><small class="eyebrow">STUDIO / {{title.toUpperCase()}}</small><h1>{{title}}</h1></div><div class="header-actions"><select v-model="projectId" aria-label="Project scope"><option :value="null">Shared studio</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}} · {{engineName(p.engine)}}</option></select><button class="secondary" @click="refreshStatus">↻ Refresh</button></div></header>
@@ -131,7 +131,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <CoverageWorkspace v-else-if="page==='coverage'" :project-id="projectId" :project-name="selectedProject?.name||null" />
     <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" />
     <EngineTools v-else-if="page==='tools'" :project-id="projectId" :project-name="selectedProject?.name||null" />
-    <ValidationWorkspace v-else-if="page==='validation'" :project-id="projectId" :project-name="selectedProject?.name||null" />
+    <ValidationWorkspace v-else-if="page==='validation'" :project-id="projectId" :project-name="selectedProject?.name||null" :project-engine="selectedProject?.engine||'generic'" />
     <div v-else-if="page==='jobs'" class="content">
       <div class="notice">External engine monitoring. Use Studio queue to submit and control jobs owned by AIStudio. Existing provider jobs remain independent.</div><section class="panel"><div class="section-head"><h3>Engine activity</h3><select v-model="jobGroup"><option value="all">All jobs</option><option value="current">Current</option><option value="queue">Queued</option><option value="history">History</option></select></div><div v-if="!jobs.length" class="empty">No jobs available.</div><div v-for="(j,i) in jobs" :key="j.id||i" class="job-row"><div class="job-main"><strong>{{j.title||j.id||'Untitled job'}}</strong><small>{{j.id}} · {{j.group}} · {{j.engine.engine||'Engine not reported'}}</small><div v-if="j.group==='current'" class="meter"><i :style="{width:pct(j)+'%'}"></i></div></div><div class="job-meta"><span class="tag" :class="{bad:j.has_error}">{{j.status||j.group}}</span><small>{{j.group==='current'?pct(j).toFixed(1)+'%':elapsed(j.elapsed_sec)}}</small></div></div></section>
     </div>
