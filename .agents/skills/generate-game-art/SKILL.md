@@ -60,4 +60,4 @@ FLUX 3 does not guarantee transparent backgrounds, clean sprite edges, exact cha
 
 Preserve Phosphene's PNG and JSON sidecar. Record prompt, actual engine/checkpoint, dimensions, seed, reference image, generation time, and validation information with the asset. Confirm a non-empty PNG exists before reporting success. Report worker-install, license, or out-of-memory errors plainly. Do not change system memory limits. Avoid concurrent heavy generation with Devstral, ACE-Step, video generation, or other image models.
 
-Review the FLUX Kommunity License and output terms before commercial shipping. The Phosphene application license does not determine the model license. Keep source art outside production Godot assets until explicit approval.
+Review the FLUX Kommunity License and output terms before commercial shipping. The Phosphene application license does not determine the model license. Keep source art outside production game assets until explicit approval.

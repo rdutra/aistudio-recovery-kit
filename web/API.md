@@ -86,10 +86,12 @@ All paths below are relative to `/api`.
 |---|---|
 | GET /status | Provider, resource and engine-job snapshot |
 | GET /projects | Project registry |
-| POST /projects | name, root, optional asset_root |
+| POST /projects | name, root, optional asset_root and engine (default generic) |
+| POST /projects/{project_id}/engine | engine: change target engine metadata |
 | DELETE /projects/{project_id} | Unregister; does not delete project files |
 | GET /assets, /assets/detail, /assets/media | Scoped library inspection and media |
-| GET /skills, /skills/{name} | Inspect versioned skill registry |
+| GET /skill-packs | Versioned families and project engine recommendations |
+| GET /skills, /skills/{name} | Inspect versioned skill registry (list includes pack ID) |
 | GET /queue | Queue state, active/pending jobs, recent history, generation descriptors |
 | POST /queue/submit | Typed job request above |
 | POST /queue/reorder | ids: exact ordered list of all pending IDs |
@@ -114,6 +116,10 @@ All paths below are relative to `/api`.
 | GET /validation-media?path=…&sha256=… | Hash-verified shared-output media |
 | GET /validation/{source}/operations | Diagnostic snapshot without protected logs |
 | POST /validation/{source}/operations | pin: valid source PIN to include protected logs |
+
+Project engine values: `generic`, `godot`, `unity`, `unreal`, `phaser`,
+`gamemaker`, `renpy`, `custom`. The choice controls UI recommendations, not
+queue dispatch or automatic skill installation.
 
 For bodyless POSTs send the local header; for Resume use an explicit JSON
 body such as `{"reconciled":false}`. Queue reorder requires the full

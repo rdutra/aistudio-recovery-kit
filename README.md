@@ -6,8 +6,8 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.4.1**, including the native Review & Validation workspace
-and queue engine/asset labels.
+**Current release: v0.5.0**, including engine-aware project onboarding, skill families,
+the native Review & Validation workspace and queue engine/asset labels.
 
 - [Quickstart: install, restore and first job](QUICKSTART.md)
 - [Control Center: operator guide](web/README.md)
@@ -29,14 +29,15 @@ From the primary checkout at `~/AIStudio`:
 Open [AIStudio](http://127.0.0.1:8420). For a fresh Mac, follow the
 [Quickstart](QUICKSTART.md) for prerequisites, Codex sign-in and Pinokio /
 Phosphene model installation. The full installer provisions the tool
-environments, builds the web UI and registers all 39 versioned skills. It does
+environments, builds the web UI and registers all 39 versioned skills by default.
+Use `./install.sh --engine generic` for an engine-neutral installation (24 skills). It does
 not install game-specific production adapters, download every model, or restore
 private credentials. Keep the primary checkout at `~/AIStudio`.
 
 ### Daily workflow
 
 1. Start Phosphene from Pinokio and confirm its status in **Overview**.
-2. Register a game under **Projects**, or use Shared studio.
+2. Register a game under **Projects**, choose its target engine, or use Shared studio.
 3. Submit images, video or registered animation specifications in **Studio
    queue**. For audio, open **Tools**, start ACE-Step or enable AudioGen and
    enter a prompt and duration.
@@ -86,17 +87,43 @@ enable/disable are in Tools; Phosphene lifecycle remains with Pinokio.
 The app is loopback-only, not a LAN service. Use `AISTUDIO_PORT` consistently
 if changing its default port.
 
+### Engine profiles and skill families
+
+Project onboarding supports Generic (default), Godot, Unity, Unreal Engine,
+Phaser, GameMaker, Ren'Py and Custom. The engine is editable project metadata:
+it selects recommended skill families, not the generation backend. No engine
+installation, automatic importer or project file changes are performed.
+
+| Family | Skills | Scope |
+|---|---:|---|
+| `core` | 6 | AIStudio generation and validation |
+| `game-development` | 17 | General techniques, sometimes with engine-specific examples |
+| `godot` | 15 | Godot implementation and testing |
+| `utilities` | 1 | Skill discovery |
+
+The versioned `.agents/skill-packs.json` catalog defines the grouping and
+recommendations. Godot recommends all families; other profiles recommend the
+24 core/general/utility skills. Dedicated Unity, Unreal and other engine packs
+are not yet bundled. The Skills UI groups and filters the catalog by project.
+Canonical skill folders stay flat for agent discovery and stable symlinks.
+
 ### Skills-only installation
 
 ```sh
 ./install.sh --dry-run
 ./install.sh --skills-only
 ./install.sh --check
+./install.sh --list-packs
+./install.sh --skills-only --engine generic
+./install.sh --skills-only --pack godot
+./install.sh --check --engine generic
 ```
 
 Identical existing skill copies are backed up and replaced by symlinks.
 Divergent entries require explicit `--backup-conflicts` in skills-only mode.
-Unrelated entries are untouched. See the [Quickstart](QUICKSTART.md).
+Unrelated entries are untouched. Selection is additive: it never uninstalls other
+registered families or enforces agent-level isolation. Repeat `--pack` to select
+multiple families. See the [Quickstart](QUICKSTART.md).
 
 ## Standalone CLI workflows
 

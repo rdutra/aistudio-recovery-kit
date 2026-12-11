@@ -61,6 +61,29 @@ class SkillInstallerTests(unittest.TestCase):
         self.assertTrue((next(self.backup.iterdir()) / "example").is_symlink())
         self.assertEqual(self.run_install(check=True), 0)
 
+    def test_selective_install_is_additive(self):
+        other=self.src/"other";other.mkdir();(other/"SKILL.md").write_text("other")
+        self.assertEqual(self.run_install(names={"example"}),0)
+        self.assertTrue(self.target.is_symlink())
+        self.assertFalse((self.dest/"other").exists())
+        self.assertEqual(self.run_install(names={"other"}),0)
+        self.assertTrue(self.target.is_symlink())
+        self.assertTrue((self.dest/"other").is_symlink())
+
+    def test_versioned_pack_selection(self):
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from skill_catalog import load,selected_names
+        doc=load(mod.ROOT)
+        self.assertEqual(len(selected_names(doc)),39)
+        self.assertEqual(len(selected_names(doc,"generic")),24)
+        self.assertEqual(len(selected_names(doc,"godot")),39)
+        self.assertEqual(len(selected_names(doc,packs=["core"])),6)
+        self.assertEqual(len(selected_names(doc,packs=["godot"])),15)
+        self.assertFalse(any(s.startswith("godot-") for s in selected_names(doc,"unity")))
+        with self.assertRaises(ValueError):selected_names(doc,"bad")
+        with self.assertRaises(ValueError):selected_names(doc,packs=["bad"])
+
     def test_preflight_no_partial_install(self):
         other = self.src / "aaa"
         other.mkdir()

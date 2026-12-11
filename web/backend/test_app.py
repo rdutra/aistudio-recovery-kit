@@ -44,6 +44,40 @@ class ControlCenterTests(unittest.TestCase):
         self.assertTrue(asset.is_dir())
         self.assertEqual(self.client.get("/api/projects").json(), [])
 
+    def test_engine_profiles_and_edit(self):
+        self.assertEqual(self.register(engine="not-an-engine").status_code,422)
+        p=self.register(engine="unity").json()
+        self.assertEqual(p["engine"],"unity")
+        self.assertEqual(self.client.get("/api/projects").json()[0]["engine"],"unity")
+        url=f"/api/projects/{p['id']}/engine"
+        self.assertEqual(self.client.post(url,json={"engine":"godot"}).status_code,403)
+        r=self.client.post(url,json={"engine":"godot"},headers=self.headers)
+        self.assertEqual(r.json()["engine"],"godot")
+        self.assertEqual(r.json()["root"],p["root"])
+        self.assertEqual(self.client.post(url,json={"engine":"bad"},headers=self.headers).status_code,422)
+        self.assertEqual(self.client.post("/api/projects/999/engine",json={"engine":"generic"},headers=self.headers).status_code,404)
+        self.assertEqual(list(self.project.iterdir()),[])
+
+    def test_legacy_project_migration_preserves_ids_and_queue(self):
+        from studio_jobs import Store
+        store=Store(self.root,self.root/"state")
+        with store.tx() as c:
+            c.execute("INSERT INTO projects(id,name,root,created_at) VALUES(42,'Legacy',?,'2026-01-01')",(str(self.project),))
+            c.execute("UPDATE studio_queue SET paused=0 WHERE id=1")
+        r=self.client.get("/api/projects").json()[0]
+        self.assertEqual((r["id"],r["engine"],r["root"]),(42,"generic",str(self.project)))
+        self.assertEqual(self.client.get("/api/projects").json()[0],r)
+        with store.tx() as c:self.assertEqual(c.execute("SELECT paused FROM studio_queue").fetchone()[0],0)
+
+    def test_pack_catalog_and_skill_membership(self):
+        catalog=Path(studio.__file__).resolve().parents[2]/".agents/skill-packs.json"
+        (self.root/".agents").mkdir();(self.root/".agents/skill-packs.json").write_bytes(catalog.read_bytes())
+        r=self.client.get("/api/skill-packs").json()
+        self.assertEqual(sum(len(p["skills"]) for p in r["packs"]),39)
+        self.assertEqual({e["id"] for e in r["engines"]},set(studio.Engine.__args__))
+        p=self.skills/"generate-game-art";p.mkdir();(p/"SKILL.md").write_text("# Art")
+        self.assertEqual(self.client.get("/api/skills").json()[0]["pack"],"core")
+
     def test_project_requires_existing_root_and_scoped_assets(self):
         self.assertEqual(self.register(root="relative").status_code, 422)
         self.assertEqual(self.register(asset_root=str(self.root)).status_code, 422)

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.request import urlopen
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -32,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.4.1", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.5.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -62,18 +63,27 @@ def db():
     STATE.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(STATE / "studio.sqlite3", timeout=5)
     conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE, asset_root TEXT, created_at TEXT NOT NULL)")
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE, asset_root TEXT, created_at TEXT NOT NULL, engine TEXT NOT NULL DEFAULT 'generic')")
+            if not any(r["name"]=="engine" for r in conn.execute("PRAGMA table_info(projects)")):
+                conn.execute("ALTER TABLE projects ADD COLUMN engine TEXT NOT NULL DEFAULT 'generic'")
             yield conn
     finally:
         conn.close()
 
 
+Engine = Literal["generic","godot","unity","unreal","phaser","gamemaker","renpy","custom"]
+
 class ProjectInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     root: str = Field(min_length=1, max_length=4096)
     asset_root: str | None = Field(default=None, max_length=4096)
+    engine: Engine = "generic"
+
+class ProjectEngineInput(BaseModel):
+    engine: Engine
 
 
 def directory(value: str) -> Path:
@@ -105,13 +115,20 @@ def add_project(payload: ProjectInput):
         raise HTTPException(422, "Asset directory must be inside the project or AIStudio outputs")
     with db() as conn:
         try:
-            cur = conn.execute("INSERT INTO projects(name,root,asset_root,created_at) VALUES(?,?,?,?)",
+            cur = conn.execute("INSERT INTO projects(name,root,asset_root,created_at,engine) VALUES(?,?,?,?,?)",
                                (payload.name.strip(), str(root), str(assets) if assets else None,
-                                datetime.now(timezone.utc).isoformat()))
+                                datetime.now(timezone.utc).isoformat(),payload.engine))
         except sqlite3.IntegrityError:
             raise HTTPException(409, "Project directory is already registered")
         return dict(conn.execute("SELECT * FROM projects WHERE id=?", (cur.lastrowid,)).fetchone())
 
+
+@app.post("/api/projects/{project_id}/engine")
+def update_project_engine(project_id:int,payload:ProjectEngineInput):
+    with db() as conn:
+        if not conn.execute("UPDATE projects SET engine=? WHERE id=?",(payload.engine,project_id)).rowcount:
+            raise HTTPException(404,"Project not found")
+        return dict(conn.execute("SELECT * FROM projects WHERE id=?",(project_id,)).fetchone())
 
 @app.delete("/api/projects/{project_id}")
 def remove_project(project_id: int):
@@ -286,9 +303,18 @@ def asset_detail(path: str, project_id: int | None = None):
     return {"path":path,"reports":result}
 
 
+def skill_catalog():
+    # Shared data file; no user-supplied executable or path.
+    path=ROOT/".agents/skill-packs.json"
+    return json.loads(path.read_text()) if path.is_file() else {"packs":[],"engines":[]}
+
+@app.get("/api/skill-packs")
+def skill_packs():return skill_catalog()
+
 @app.get("/api/skills")
 def skills():
     entries = []
+    families={n:p["id"] for p in skill_catalog()["packs"] for n in p["skills"]}
     if SKILLS.is_dir():
         for directory in sorted(SKILLS.iterdir()):
             p = directory / "SKILL.md"
@@ -302,7 +328,7 @@ def skills():
                 if m:
                     desc = " ".join(m.group(1).replace(">", "", 1).split())[:400]
             installed = Path.home()/".agents/skills"/directory.name
-            entries.append({"name":directory.name,"description":desc,
+            entries.append({"name":directory.name,"description":desc,"pack":families.get(directory.name,"unclassified"),
                             "linked":installed.is_symlink() and installed.resolve()==directory.resolve()})
     return entries
 

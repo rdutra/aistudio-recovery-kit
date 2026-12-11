@@ -19,7 +19,7 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-python3 "$ROOT/scripts/install-skills.py" --dry-run
+python3 "$ROOT/scripts/install-skills.py" --dry-run "$@"
 
 brew install ffmpeg git gh node python@3.12 tmux uv
 npm install --global dmux@5.11.1 @openai/codex@latest
@@ -50,7 +50,7 @@ if [[ ! -d "$TOOLS/ACE-Step-1.5/.git" ]]; then
 fi
 (cd "$TOOLS/ACE-Step-1.5" && uv sync)
 
-"$PYTHON" "$ROOT/scripts/install-skills.py"
+"$PYTHON" "$ROOT/scripts/install-skills.py" "$@"
 "$ROOT/scripts/setup-web.sh"
 
 mkdir -p "$ROOT/outputs/images" "$ROOT/outputs/music" "$ROOT/outputs/sfx" "$ROOT/outputs/video" "$ROOT/outputs/animations" "$ROOT/outputs/rig-animations" "$ROOT/outputs/vision-validation"

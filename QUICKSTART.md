@@ -27,7 +27,10 @@ If the command-line tools are already installed, continue.
 ```
 
 The installer provisions Homebrew dependencies, tmux/dmux, Codex CLI, Pinokio,
-ACE-Step 1.5, Python tool environments, the web application and 39 skills.
+ACE-Step 1.5, Python tool environments, the web application and all 39 skills by default.
+Alternatively, `./install.sh --engine generic` installs the same tools and the
+24 recommended engine-neutral skills. `./install.sh --list-packs` lists families;
+`./install.sh --check --engine generic` verifies only that selection.
 It links complete skill folders in `~/.agents/skills` to the canonical
 `.agents/skills/` directory. Pinokio's generated skills remain separate.
 Use `./install.sh --skills-only` for skill registration without reinstalling
@@ -75,7 +78,8 @@ and the independent worker. A fresh queue is paused by default. Existing
 installations retain their last persisted queue state.
 
 **Overview** shows provider and resource status. In **Projects**, register a
-game root and optionally an asset directory; choose Shared studio if there is
+game root, select a target engine (Generic by default) and optionally an asset
+directory; choose Shared studio if there is
 no game yet. Registration does not install production adapters or import
 game animations automatically.
 
@@ -130,8 +134,10 @@ adapter. See [adapter documentation](web/API.md).
 
 ## 7. Work with agents
 
-Run `dmux` or `codex` from the primary checkout. All 39 skills are linked
-globally. Ask for the matching `$generate-game-art`,
+Run `dmux` or `codex` from the primary checkout. The selected skill families are
+linked globally. The Skills workspace recommends families for the project engine;
+existing globally linked skills are not removed or restricted. Use
+`./install.sh --skills-only --pack godot` to add the Godot family later. Ask for the matching `$generate-game-art`,
 `$generate-game-animation`, `$generate-game-cinematic`,
 `$generate-game-music`, `$generate-game-sfx` or `$validate-game-assets`
 skill. Prefer submitting supported generation requests to the local

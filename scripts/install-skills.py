@@ -27,8 +27,8 @@ def tree_hash(root: Path) -> str | None:
     return digest.hexdigest()
 
 
-def plan(source_root: Path, dest: Path):
-    sources = sorted(p for p in source_root.iterdir() if (p / "SKILL.md").is_file())
+def plan(source_root: Path, dest: Path, names=None):
+    sources = sorted(p for p in source_root.iterdir() if (p / "SKILL.md").is_file() and (names is None or p.name in names))
     if not sources:
         raise ValueError(f"No skills in {source_root}")
     for source in sources:
@@ -53,8 +53,8 @@ def plan(source_root: Path, dest: Path):
 
 
 def install(source_root: Path, dest: Path, backup_root: Path, *,
-            check=False, dry_run=False, backup_conflicts=False) -> int:
-    entries = list(plan(source_root, dest))
+            check=False, dry_run=False, backup_conflicts=False, names=None) -> int:
+    entries = list(plan(source_root, dest, names))
     counts = {state: sum(e[2] == state for e in entries)
               for state in ("linked", "missing", "identical-copy", "conflict")}
     print(f"Skills: {len(entries)} | " + " | ".join(f"{k}: {v}" for k,v in counts.items()))
@@ -105,11 +105,22 @@ def main():
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--dry-run", action="store_true")
     parser.add_argument("--backup-conflicts", action="store_true", help="Preserve divergent entries in backup before replacing them.")
+    selection=parser.add_mutually_exclusive_group()
+    selection.add_argument("--engine",help="Register recommended skill families for an engine")
+    selection.add_argument("--pack",action="append",help="Register a named family (repeatable)")
+    parser.add_argument("--list-packs",action="store_true",help="List skill families and engine recommendations")
     args = parser.parse_args()
     try:
+        from skill_catalog import load, selected_names
+        catalog=load(ROOT)
+        if args.list_packs:
+            for p in catalog["packs"]:print(f'{p["id"]}: {p["name"]} ({len(p["skills"])} skills)')
+            for e in catalog["engines"]:print(f'{e["id"]}: '+', '.join(e["packs"]))
+            return 0
+        names=selected_names(catalog,args.engine,args.pack)
         return install(ROOT / ".agents/skills", args.dest.expanduser().absolute(),
                        args.backup_dir.expanduser().absolute(), check=args.check,
-                       dry_run=args.dry_run, backup_conflicts=args.backup_conflicts)
+                       dry_run=args.dry_run, backup_conflicts=args.backup_conflicts,names=names)
     except (OSError, ValueError) as exc:
         print(f"Skill installation failed: {exc}", file=sys.stderr)
         return 1

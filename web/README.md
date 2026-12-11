@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.4.1
+# AIStudio Control Center — v0.5.0
 
 [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -28,19 +28,37 @@ generation. See [operations](OPERATIONS.md) for safe updates and shutdown.
 | Page | Purpose |
 |---|---|
 | Overview | Phosphene and ACE health, resource telemetry and current engine jobs |
-| Projects | Register local project roots and optional asset directories |
+| Projects | Register project roots, target engine and optional asset directories |
 | Asset library | Search media, play previews and inspect adjacent manifest/QC evidence |
 | Studio queue | Submit, reorder, pause/resume, cancel, retry, inspect attempt history |
 | Tools | ACE-Step lifecycle, AudioGen enable/disable, audio prompt submission |
 | Review & Validation | Native production review, direct studio candidates, operations/diagnostics |
 | Engine jobs | Read-only external Phosphene queue/history |
-| Skills | Inspect canonical repository skills and global symlink registration |
+| Skills | Browse skill families, engine recommendations and symlink registration |
 | System | Resource and service status |
 
 Project selection scopes direct submissions and relevant media/review views.
 The queue itself is global across projects. Registering a directory does
 not automatically discover every animation requirement or import a game
 production scheduler. That requires a trusted project adapter.
+
+## Engine profiles and skill families
+
+The project registration form stores the target engine in SQLite. Existing
+projects migrate to Generic unless explicitly assigned an engine; the project
+card can change that selection without re-registering the directory or changing
+its ID. Supported selections: Generic, Godot, Unity, Unreal, Phaser, GameMaker,
+Ren'Py and Custom. These are metadata, not installed game engine integrations.
+
+The Skills page defaults to families recommended for the selected project and
+can browse all families. The versioned `.agents/skill-packs.json` defines all
+39 skills: 6 Core, 17 Game Development, 15 Godot and 1 Utilities. Godot is the
+only dedicated engine family currently bundled. General skills can contain
+engine-specific examples. Generic and other engines recommend the 24 non-Godot
+family skills. No project selection changes global agent registrations.
+Use `./install.sh --list-packs`, `./install.sh --skills-only --engine generic`
+or repeated `--pack` options to install families additively; a plain install
+retains the all-skills default. No existing skill is unlinked by selection.
 
 ## Studio queue
 
@@ -201,7 +219,7 @@ No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
 Not yet implemented: visual animation-spec authoring, automatic
-Godot coverage/integration checks, unified cross-source historical
+game-engine coverage/integration checks, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
 engine support is discovered at runtime; the available queue features

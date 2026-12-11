@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "core",
+      "name": "AIStudio Core",
+      "description": "Generation, registered animation and asset validation.",
+      "skills": [
+        "generate-game-art",
+        "generate-game-animation",
+        "generate-game-cinematic",
+        "generate-game-music",
+        "generate-game-sfx",
+        "validate-game-assets"
+      ]
+    },
+    {
+      "id": "game-development",
+      "name": "Game Development",
+      "description": "Engine-neutral design, gameplay systems and production practices.",
+      "skills": [
+        "ai-behavior-trees-utility-ai",
+        "audio-design",
+        "camera-systems",
+        "create-game-assets",
+        "dialogue-systems",
+        "game-ai",
+        "game-feel",
+        "game-ui-ux",
+        "input-systems",
+        "level-design",
+        "performance-optimization",
+        "physics-tuning",
+        "procedural-gen",
+        "rpg",
+        "save-systems",
+        "shader-programming",
+        "visual-novel"
+      ]
+    },
+    {
+      "id": "godot",
+      "name": "Godot",
+      "description": "Godot-specific implementation and testing skills.",
+      "skills": [
+        "godot-2d-movement",
+        "godot-3d-essentials",
+        "godot-animation",
+        "godot-audio",
+        "godot-export",
+        "godot-gdscript",
+        "godot-gdscript-headless-testing",
+        "godot-multiplayer",
+        "godot-nodes-scenes",
+        "godot-physics",
+        "godot-resources",
+        "godot-shaders",
+        "godot-signals-groups",
+        "godot-tilemap",
+        "godot-ui-control"
+      ]
+    },
+    {
+      "id": "utilities",
+      "name": "Utilities",
+      "description": "Skill discovery and tooling.",
+      "skills": [
+        "find-skills"
+      ]
+    }
+  ],
+  "engines": [
+    {
+      "id": "generic",
+      "name": "Generic / not selected",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "godot",
+      "name": "Godot",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities",
+        "godot"
+      ],
+      "engine_specific_pack": true
+    },
+    {
+      "id": "unity",
+      "name": "Unity",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "unreal",
+      "name": "Unreal Engine",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "phaser",
+      "name": "Phaser",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "gamemaker",
+      "name": "GameMaker",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "renpy",
+      "name": "Ren'Py",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    },
+    {
+      "id": "custom",
+      "name": "Custom engine",
+      "packs": [
+        "core",
+        "game-development",
+        "utilities"
+      ],
+      "engine_specific_pack": false
+    }
+  ]
+}

@@ -159,7 +159,7 @@ is not a generic automatic recovery feature.
 Direct studio attempts and source-specific assets have separate review
 ledgers. The Review & Validation workspace uses the appropriate ledger and
 digest checks. A valid owner decision is not permission to bypass technical
-or semantic gates. Ambient effects are tested in context in Godot; an
+or semantic gates. Ambient effects are tested in context in the target game engine; an
 isolated contact sheet cannot certify playback. No automatic publication,
 game import, or gameplay coverage reconciliation is implemented.
 
