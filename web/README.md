@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.7.0
+# AIStudio Control Center — v0.8.0
 
 [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -30,6 +30,7 @@ generation. See [operations](OPERATIONS.md) for safe updates and shutdown.
 | Overview | Phosphene and ACE health, resource telemetry and current engine jobs |
 | Projects | Register project roots, target engine and optional asset directories |
 | Asset library | Search media, play previews and inspect adjacent manifest/QC evidence |
+| Animation editor | Visual registered animation authoring, reference browser, CPU preflight and queue submission |
 | Animation coverage | Reconcile declared requirements, generation identity, installed atlases, bindings and playtest evidence |
 | Studio queue | Submit, reorder, pause/resume, cancel, retry, inspect attempt history |
 | Tools | ACE-Step lifecycle, AudioGen enable/disable, audio prompt submission |
@@ -88,8 +89,7 @@ engine availability.
 | SFX | Prompt, 0.5–15 s | AudioGen WAV |
 
 Provider capabilities constrain the submitted presets. Direct animation
-uses the existing spec and processor; the UI does not include a visual
-spec editor, automatic Terra loop, or CPU cutout-rig submission adapter.
+uses the existing spec and processor; the UI does not include an automatic Terra loop or CPU cutout-rig submission adapter.
 The standalone tools remain available for those workflows.
 
 Input files are scoped to the selected project or shared outputs.
@@ -218,7 +218,7 @@ origin checks, CSP, bounded/redacted logs and path containment.
 No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
-Not yet implemented: visual animation-spec authoring, automatic
+Not yet implemented: automatic
 automatic game-engine discovery, non-Godot publishing, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
@@ -290,3 +290,40 @@ Close the running game or avoid concurrent edits of mapped files during
 publication; Godot must reimport changed textures. Reconcile Animation
 coverage after publishing and record actual playtesting separately. There is
 no automatic full-project import, visual verification, or one-click undo yet.
+
+
+## Visual animation editor
+
+Open Animation editor, select the project or Shared studio, and choose a
+motion template (idle, walk, run, typing, dialogue, turning, sit/stand,
+interaction, transition or composite). Set the character/animation IDs,
+direction, pose, motion notes, loop intent and prop ownership. Choose LTX
+image-to-video or H3 start/end keyframes, duration/preset and seed.
+
+Browse existing project or shared-output reference images and palette JSON
+files without typing paths. The browser is scoped to those directories.
+Preview the selected images, inspect palette swatches/version and optionally
+add identity references. A reference file is not automatically designated
+approved or canonical. Use the reference dimensions or enter the desired
+output cell, anchor type and coordinates, sampling and playback FPS and
+atlas columns. The clickable cell diagram sets the output anchor; it is
+illustrative, not a registered render. The reference-size shortcut estimates
+an anchor and requires operator inspection. Advanced options include
+scale, nearest-neighbor upscale, padding, letterbox detection and loop ranking.
+
+Validate specification runs the existing schema plus offline CPU checks
+for valid images, binary alpha or pure-green opaque background, palette,
+dimensions, anchor, H3 length and endpoint rules. The exact prompt and JSON
+can be inspected and the JSON downloaded. This does not generate anything.
+A validation digest binds the project, spec and input file hashes. Add to
+queue revalidates and stages copies, then uses the existing immutable queue
+snapshot path; temporary files are removed. Editing inputs invalidates the
+validation. No queue resume or reordering is performed. The existing JSON
+spec submission remains available for advanced settings outside the editor.
+
+Live provider capability and preparation fit are checked by the worker at
+dispatch, not certified by offline validation. LTX has no guaranteed final
+keyframe. Direct generation runs technical QC; full start/loop/stop family
+finalization, autonomous Terra correction, canonical character libraries and
+automatic game integration are not part of this editor. The visual editor
+uses an existing fixed RGB palette; it does not generate or approve one.

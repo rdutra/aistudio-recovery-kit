@@ -33,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.7.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.8.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -566,6 +566,32 @@ def publishing_preview(project_id:int,payload:PublishRequest):
 @app.post("/api/projects/{project_id}/publishing/apply")
 def publishing_apply(project_id:int,payload:PublishApply):
     return validation_call(publisher.publish,studio_store(),coverage_project(project_id),payload.source,payload.item,payload.digest,payload.plan_digest)
+
+import animation_editor as editor
+class AnimationEditorInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    project_id:int|None=None
+    spec:dict
+class AnimationEditorSubmit(AnimationEditorInput):
+    title:str=Field(min_length=1,max_length=160)
+    digest:str=Field(pattern="^[0-9a-f]{64}$")
+@app.get("/api/animation-editor/files")
+def animation_files(project_id:int|None=None,scope:Literal["project","outputs"]="outputs",directory:str=Query("",max_length=4096),kind:Literal["image","palette"]="image"):
+    return validation_call(editor.browse,studio_store(),project_id,scope,directory,kind)
+@app.get("/api/animation-editor/image")
+def animation_image(path:str=Query(...,max_length=4096),project_id:int|None=None):
+    from studio_jobs import IMAGE
+    p=validation_call(editor.resolve_input,studio_store(),project_id,path,IMAGE)
+    return FileResponse(p,media_type=MEDIA[p.suffix.lower()])
+@app.get("/api/animation-editor/palette")
+def animation_palette(path:str=Query(...,max_length=4096),project_id:int|None=None):
+    return validation_call(editor.palette_info,studio_store(),project_id,path)
+@app.post("/api/animation-editor/validate")
+def animation_validate(payload:AnimationEditorInput):
+    return validation_call(editor.validate,studio_store(),payload.project_id,payload.spec)
+@app.post("/api/animation-editor/submit",status_code=201)
+def animation_submit(payload:AnimationEditorSubmit):
+    return validation_call(editor.submit,studio_store(),payload.project_id,payload.title,payload.spec,payload.digest)
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

@@ -177,3 +177,13 @@ a production adapter. The retired port 8765 review server is not required.
 
 For detailed commands and troubleshooting, see [README.md](README.md),
 [Control Center](web/README.md) and [operations](web/OPERATIONS.md).
+
+
+### Create a registered animation without writing JSON
+
+Select a project, open Animation editor, choose a motion template, browse
+the starting pose and fixed RGB palette, select LTX or H3 and configure the
+cell size, anchor and FPS. Validate specification, inspect the generated
+prompt/warnings, then Add to queue. H3 loop candidates use identical start
+and end references. Validation does not launch a render. Existing JSON specs
+can still be submitted directly in Studio queue.

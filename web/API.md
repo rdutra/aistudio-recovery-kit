@@ -97,6 +97,11 @@ All paths below are relative to `/api`.
 | GET /skill-packs | Versioned families and project engine recommendations |
 | GET /skills, /skills/{name} | Inspect versioned skill registry (list includes pack ID) |
 | GET /queue | Queue state, active/pending jobs, recent history, generation descriptors |
+| GET /animation-editor/files | project_id, scope, directory, kind; bounded input browser |
+| GET /animation-editor/image | project_id, path; scoped reference preview |
+| GET /animation-editor/palette | project_id, path; fixed RGB palette metadata |
+| POST /animation-editor/validate | project_id, spec; offline preflight and digest |
+| POST /animation-editor/submit | project_id, spec, title, digest; immutable queued animation |
 | POST /queue/submit | Typed job request above |
 | POST /queue/reorder | ids: exact ordered list of all pending IDs |
 | POST /queue/pause | Pause new claims (no cancellation) |
@@ -296,3 +301,19 @@ plan_digest from preview. A stale source or target returns a conflict.
 A successful response includes status, details, file hashes and receipt path;
 coverage is reconciled separately. The local operator owns mappings and
 backup restoration. Other engines are rejected at the API, not only in the UI.
+
+
+## Animation editor contract
+
+The editor uses the existing registered animation schema and the installed
+sprite-processor environment for offline CPU checks. Validate accepts the
+project ID (null for shared) and spec object, returns digest, inputs with
+hashes, generated prompt, engine, palette size, input dimensions and warnings.
+Submit requires the same spec and digest plus title. It repeats validation
+on staged input copies and submits via Store.submit; the worker sees the
+same immutable spec_path contract as existing JSON submissions. Source
+paths must resolve within project or shared outputs. The editor restricts
+custom QA, matte, continuity and crop extensions; advanced JSON submissions
+retain their existing contract. No arbitrary commands or provider calls are
+accepted by the editor. Provider fit and live preset availability are checked
+at dispatch.

@@ -6,7 +6,7 @@ review and monitoring through one persistent dispatch queue. It reuses the
 installed generation clients and the shared GPU scheduler rather than replacing
 them.
 
-**Current release: v0.7.0**, including the Animation Coverage Registry, engine-aware project onboarding, skill families,
+**Current release: v0.8.0**, including the visual Animation Editor, Godot publishing, the Animation Coverage Registry, engine-aware project onboarding, skill families,
 the native Review & Validation workspace and queue engine/asset labels.
 
 - [Quickstart: install, restore and first job](QUICKSTART.md)
@@ -38,8 +38,8 @@ private credentials. Keep the primary checkout at `~/AIStudio`.
 
 1. Start Phosphene from Pinokio and confirm its status in **Overview**.
 2. Register a game under **Projects**, choose its target engine, or use Shared studio.
-3. Submit images, video or registered animation specifications in **Studio
-   queue**. For audio, open **Tools**, start ACE-Step or enable AudioGen and
+3. Submit images, video or existing registered animation specifications in **Studio
+   queue**, or create a specification visually in **Animation editor**. For audio, open **Tools**, start ACE-Step or enable AudioGen and
    enter a prompt and duration.
 4. Inspect engine/type labels, reorder pending jobs, and resume the queue.
    A new database starts paused; subsequent restarts preserve queue state.

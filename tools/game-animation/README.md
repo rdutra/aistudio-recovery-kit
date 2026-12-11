@@ -154,3 +154,13 @@ Existing working copies remain in place; a fresh clone contains only the
 portable tools. Keep project controllers backed up with their project.
 On a machine with a local controller installed, consult
 `LOCAL_PROJECT_RUNBOOK.md` for its queue, review and CPU-only backlog commands.
+
+
+### Visual authoring
+
+AIStudio's Animation editor creates schema-compatible specifications with
+scoped file selection, anchor diagram, palette inspection and offline
+preflight. It stages and snapshots inputs via the unified queue. The editor
+preflight helper does not contact Phosphene or render. The existing
+generate_game_animation.py still performs live capability checks and technical
+QC at dispatch. Advanced standalone specifications remain supported.
