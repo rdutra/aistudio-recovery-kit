@@ -9,6 +9,22 @@ metadata:
 
 Run the studio tool commands from the primary checkout at `~/AIStudio` (not the current game repository or a dmux worktree). Use absolute paths for game inputs when switching directories.
 
+## Coordinated studio workflow
+
+For production work coordinated by AIStudio, prefer the supported submission
+through Studio queue / Tools or the local API documented in
+`~/AIStudio/web/API.md` (port 8420). Submit kind `animation` with the validated JSON `spec_path`. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. CPU rigs and the standalone autonomous semantic-correction pipeline are not direct queue submission types.
+Record the returned attempt ID, respect the existing queue order and pause
+state, and inspect the final candidate in Review & Validation. A submission
+is not a completed asset or an approval. Do not resume a paused queue or
+approve/publish an asset without authorization.
+
+The CLI workflow below is for deliberate standalone execution, including
+features not exposed by the queue. It does not automatically create a managed
+job. Before direct GPU generation, coordinate with the operator to pause the
+queue, drain active attempts and verify provider/scheduler idle state. Do not
+launch competing work or bypass locks. Read-only diagnostics remain available.
+
 ## Choose the backend before generating
 
 For full-frame illustrated characters, prefer Phosphene H3 keyframes for locomotion and expressive acting when the live engine supports the required preset. Use CPU cutout rigs where appropriate for explicitly modular or mechanical motion. Select the backend based on the project's art direction and motion requirements. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve immutable revisions. Use High for final-quality review subject to live capability and memory; no generation is production-approved without playback review.

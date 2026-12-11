@@ -9,6 +9,22 @@ metadata:
 
 Use the local ACE-Step client to turn the user's game-audio brief into an MP3 and JSON metadata sidecar. Preserve the requested mood, gameplay function, and any explicit musical constraints. Do not invent a game title or narrative details the user did not provide.
 
+## Coordinated studio workflow
+
+For production work coordinated by AIStudio, prefer the supported submission
+through Studio queue / Tools or the local API documented in
+`~/AIStudio/web/API.md` (port 8420). Submit kind `music` with prompt and duration; start/enable ACE-Step from Tools if needed. The managed adapter does not expose the standalone `--thinking` option.
+Record the returned attempt ID, respect the existing queue order and pause
+state, and inspect the final candidate in Review & Validation. A submission
+is not a completed asset or an approval. Do not resume a paused queue or
+approve/publish an asset without authorization.
+
+The CLI workflow below is for deliberate standalone execution, including
+features not exposed by the queue. It does not automatically create a managed
+job. Before direct GPU generation, coordinate with the operator to pause the
+queue, drain active attempts and verify provider/scheduler idle state. Do not
+launch competing work or bypass locks. Read-only diagnostics remain available.
+
 ## Client setup
 
 - Client directory: `~/AIStudio/tools/ace-step-client`

@@ -1,5 +1,7 @@
 # Phosphene image and video clients
 
+For coordinated production, use the [Control Center](../../web/README.md) Studio queue for typed image, video and registered animation requests. Phosphene itself remains managed by Pinokio. Direct client invocations do not automatically enter the studio queue; pause/drain it and verify provider idle state before standalone generation.
+
 Standalone Python 3 client for the loopback Phosphene API. It supports LTX text-to-video/image-to-video and live-advertised Hailuo H3 start/end keyframes. It submits one asynchronous job, polls `/status`, requests `/stop?id=…` on timeout or interruption, waits until the server confirms a terminal state, downloads the MP4 via `/file`, validates the video stream with `ffprobe`, and writes a JSON sidecar under `~/AIStudio/outputs/video`.
 
 Every real generation must run under the shared scheduler:

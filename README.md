@@ -1,30 +1,92 @@
-# AIStudio recovery kit
+# AIStudio
 
-Portable local AI game-development tools for Apple Silicon macOS. Git contains
-the reusable clients, generation skills, setup scripts, schemas, synthetic
-test fixtures and technical validation tools. Generated media, model weights,
-credentials, local production queues and game-specific scripts are not tracked.
+Portable local AI game-development studio for Apple Silicon macOS. The
+Control Center (Vue 3 / TypeScript, FastAPI, SQLite) coordinates generation,
+review and monitoring through one persistent dispatch queue. It reuses the
+installed generation clients and the shared GPU scheduler rather than replacing
+them.
 
-## 1. Install or restore
+**Current release: v0.4.1**, including the native Review & Validation workspace
+and queue engine/asset labels.
 
-Install Xcode Command Line Tools and Homebrew, then:
+- [Quickstart: install, restore and first job](QUICKSTART.md)
+- [Control Center: operator guide](web/README.md)
+- [Local API and adapter contract](web/API.md)
+- [Backup, recovery and maintenance](web/OPERATIONS.md)
+- [Registered animation pipeline](tools/game-animation/README.md)
+
+## Start here
+
+From the primary checkout at `~/AIStudio`:
 
 ```sh
-cd ~/AIStudio
-./install.sh
-./scripts/download-audio-models.sh
-codex
+./install.sh                 # first-time installation of studio tools and web UI
+./scripts/download-audio-models.sh  # install audio model weights as needed
+./studio.sh start
+./studio.sh open
 ```
 
-Open Pinokio, finish first-run setup, install Phosphene from Discover, and
-start it. Install the FLUX 3 image preset and the desired LTX/H3 video
-presets in Phosphene after checking their license, cache and hardware
-requirements. The installer provisions Python environments, FFmpeg, dmux,
-the ACE-Step server/client, AudioGen and the Phosphene clients, then registers
-all repository skills. Use the stable checkout path `~/AIStudio` because
-the studio clients and shared scheduler use it.
+Open [AIStudio](http://127.0.0.1:8420). For a fresh Mac, follow the
+[Quickstart](QUICKSTART.md) for prerequisites, Codex sign-in and Pinokio /
+Phosphene model installation. The full installer provisions the tool
+environments, builds the web UI and registers all 39 versioned skills. It does
+not install game-specific production adapters, download every model, or restore
+private credentials. Keep the primary checkout at `~/AIStudio`.
 
-For skills only (no package installation or GPU/model downloads):
+### Daily workflow
+
+1. Start Phosphene from Pinokio and confirm its status in **Overview**.
+2. Register a game under **Projects**, or use Shared studio.
+3. Submit images, video or registered animation specifications in **Studio
+   queue**. For audio, open **Tools**, start ACE-Step or enable AudioGen and
+   enter a prompt and duration.
+4. Inspect engine/type labels, reorder pending jobs, and resume the queue.
+   A new database starts paused; subsequent restarts preserve queue state.
+5. Inspect candidate playback, technical reports and available owner decisions
+   in **Review & Validation**. Import approved assets into the game separately.
+   Ambient effects are evaluated in the composed game scene, not by standalone
+   layer approvals.
+
+| Asset | Engine | Submission |
+|---|---|---|
+| Image / character pose | FLUX 3 Klein Q4 | Prompt, optional reference, seed, aspect |
+| Video | LTX 2.5 / Hailuo H3 | T2V, I2V or start/end keyframes |
+| Registered character animation | LTX / H3 | JSON spec, reference/palette/anchor and technical QC |
+| Music | ACE-Step 1.5 | Prompt and duration |
+| Sound effect | AudioGen | Prompt and duration |
+| Existing project production task | Adapter-declared engine / CPU | Import from a trusted local production adapter |
+
+Registered production tasks share the global queue with direct submissions.
+Project-specific revision and owner-review ledgers remain authoritative for
+their assets. Existing provider jobs started outside the studio are monitored,
+not silently adopted. No asset is automatically published.
+
+### Update and service lifecycle
+
+```sh
+./studio.sh status
+./studio.sh worker-status
+./studio.sh logs
+./studio.sh worker-logs
+```
+
+For a code/dependency update: pause the queue in the UI, let the active attempt
+drain, request `./studio.sh worker-stop` and confirm it has stopped. Then:
+
+```sh
+./studio.sh stop
+./install.sh --web-only
+./studio.sh start
+```
+
+Resume the queue explicitly when ready. A UI-only restart does not stop the
+worker or generation engines. Worker stop drains active work; use the queue
+Cancel action for an explicit cancellation. ACE-Step start/stop and AudioGen
+enable/disable are in Tools; Phosphene lifecycle remains with Pinokio.
+The app is loopback-only, not a LAN service. Use `AISTUDIO_PORT` consistently
+if changing its default port.
+
+### Skills-only installation
 
 ```sh
 ./install.sh --dry-run
@@ -32,64 +94,33 @@ For skills only (no package installation or GPU/model downloads):
 ./install.sh --check
 ```
 
-Existing identical skill directories are backed up and replaced by symlinks;
-divergent entries are never replaced without explicit
-`./install.sh --skills-only --backup-conflicts`. Backups are kept in the
-gitignored `backups/skills-*/` directory. Unrelated entries are untouched.
-See [QUICKSTART.md](QUICKSTART.md) for the full factory-reset procedure.
+Identical existing skill copies are backed up and replaced by symlinks.
+Divergent entries require explicit `--backup-conflicts` in skills-only mode.
+Unrelated entries are untouched. See the [Quickstart](QUICKSTART.md).
 
-## Control Center (web interface)
+## Standalone CLI workflows
 
-The local Vue + FastAPI application provides live engine and resource monitoring,
-registered project directories, searchable media previews, adjacent manifest/QC
-summaries, and inspection of versioned agent skills. The project registry uses
-SQLite under the ignored `.studio/` directory. The studio queue supports typed generation submissions, reordering, cancellation,
-immutable retries and human review of completed candidates. Registered production controllers can migrate pending tasks into the same
-persistent dispatch queue using a trusted single-task adapter. The Tools page
-starts/stops studio-owned ACE-Step, enables/disables on-demand AudioGen and
-submits audio prompts to the shared queue. Unowned engine jobs remain monitoring-only.
+The following commands are useful for diagnostics, unsupported queue features
+and deliberate standalone work. They do **not** automatically create a
+Control Center job or review record. Prefer queued submissions for production
+work and agents. Before starting direct generation, pause the unified queue,
+let any active attempt drain, verify the GPU scheduler and provider queues are
+idle, and avoid launching unmanaged GPU work concurrently. Do not bypass or
+delete scheduler locks.
 
-The full installer builds the UI. To add/update just the web application:
+### Inspect or start providers
 
 ```sh
-./install.sh --web-only
-./studio.sh start
-./studio.sh open
-./studio.sh status
-./studio.sh logs
-./studio.sh stop
-```
-
-Default URL: http://127.0.0.1:8420. The server binds only to loopback; LAN access
-is not supported. Stop the web server before rebuilding it, then restart.
-Stopping the web server does not stop the independent studio worker or generation
-services. Use `./studio.sh worker-status` or `./studio.sh worker-stop` (drains active
-work safely). The queue initially starts paused; enable it from Studio queue. See
-[web/README.md](web/README.md) for the API, tests and architecture boundaries.
-
-## 2. Start and inspect the services
-
-```sh
-# Start Phosphene using Pinokio's Start button, then inspect local capabilities:
+# Start Phosphene from Pinokio, then inspect its capabilities:
 curl -fsS http://127.0.0.1:8198/status
 curl -fsS http://127.0.0.1:8198/image/engine_status
-
-# Start ACE-Step in a separate terminal:
-cd ~/AIStudio/tools/ACE-Step-1.5
-./start_api_server_macos.sh
 ```
 
-Phosphene defaults to port 8198 (`PHOSPHENE_URL` overrides it).
-ACE-Step defaults to port 8001. AudioGen runs on demand.
-Always serialize managed GPU work through the shared scheduler, and check
-the status of jobs launched outside it. Never remove the GPU lock to bypass
-a running job.
-
-## 3. Generate game assets
-
-Run the following from the AIStudio root. Use a new output directory or
-revision for each candidate; inspect the actual model license before
-commercial distribution.
+ACE-Step normally starts in Tools. For an intentionally external server,
+run `./start_api_server_macos.sh` from `~/AIStudio/tools/ACE-Step-1.5`
+and stop it in that terminal; the studio will not signal it. Do not start a
+second instance. AudioGen runs on demand. The Control Center uses fixed local
+provider endpoints 8198 and 8001; standalone clients have their own options.
 
 ### Image — FLUX 3 through Phosphene
 
@@ -145,7 +176,8 @@ and [schema](tools/game-animation/animation.schema.json).
 ### Music and sound effects
 
 ```sh
-tools/ace-step-client/.venv/bin/ace-step \
+tools/ace-step-client/.venv/bin/python tools/gpu-job-scheduler/gpu_job_scheduler.py --wait-timeout 3600 -- \
+  tools/ace-step-client/.venv/bin/ace-step \
   --prompt "Atmospheric exploration music" --duration 30 --output-name exploration
 
 tools/mlx-audiocraft/.venv/bin/python tools/mlx-audiocraft/sfx_client.py \
@@ -155,7 +187,7 @@ tools/mlx-audiocraft/.venv/bin/python tools/mlx-audiocraft/sfx_client.py \
 The AudioGen Medium weights have non-commercial restrictions. ACE-Step and
 Phosphene have their own model terms; the setup script grants no license.
 
-## 4. Process and validate existing animations
+## Process and validate existing animations
 
 These operations do not generate new videos:
 
@@ -190,7 +222,7 @@ See [sprite processing](tools/sprite-processor/README.md),
 [semantic validation](tools/vision-validator/README.md) and
 [cutout rig animation](tools/rig-animation/README.md).
 
-## 5. Agent skills
+## Agent skills
 
 All 39 portable skills have a single source of truth:
 [`.agents/skills/`](.agents/skills/). This includes six AIStudio production
@@ -210,13 +242,17 @@ repo-local static configuration scanners without following global symlinks.
 From AIStudio, run `dmux` or `codex`. Ask the agent to use
 `$generate-game-art`, `$generate-game-animation`, `$generate-game-cinematic`,
 `$generate-game-music`, `$generate-game-sfx` or `$validate-game-assets`.
-The skills describe the matching tool, workflow, outputs and limits.
+Prefer the [queue API](web/API.md) for supported production requests.
+The skills also describe the standalone tools, outputs and limits; direct CLI
+work does not automatically appear in the managed queue.
 They never publish assets directly into a game repository.
 
-## 6. Tests and pre-commit checks
+## Tests and pre-commit checks
 
 ```sh
 python3 -m unittest discover -s scripts -p test_install_skills.py
+web/backend/.venv/bin/python -m unittest discover -s web/backend -v
+(cd web/frontend && npm run build)
 PY=tools/sprite-processor/.venv/bin/python
 "$PY" -m unittest discover -s tools/game-animation/tests
 "$PY" -m unittest discover -s tools/sprite-processor/tests
@@ -233,22 +269,18 @@ git status --short
 The portable unit tests use synthetic or mocked inputs and do not submit
 GPU jobs. Local controllers may add project-specific integration tests.
 
-## 7. Keep project data separate
+## Keep project data separate
 
-`outputs/`, virtual environments, backups and local production orchestration
-are ignored. Keep game-specific specs, queues, character references,
-generated sprites and review state in the project or its own backups, not
-this kit. Existing local production controllers remain usable on this
-machine; a new clone does not install them. Their separate
-`tools/game-animation/LOCAL_PROJECT_RUNBOOK.md`, when present, documents
-their operational commands. Back up the ignored project files and outputs
-before a factory reset.
+The portable repository contains clients, skills, setup scripts, schemas, web
+application, reusable adapter contracts and synthetic test fixtures. The ignored
+`.studio/` directory contains SQLite state, immutable direct-job inputs, local
+adapter scripts and configuration, service logs and runtime process files.
+`outputs/` contains generated media and project production state. Local project
+controllers, runbooks and review ledgers are not installed by a new clone.
 
-Never commit model caches, authentication state, local secrets, generated
-media or personal machine configuration. Synthetic test fixtures under
-`tests/fixtures/` are intentionally versioned.
-
-The **Review & Validation** workspace provides native production playback,
-pose-pair review, evidence inspection, managed candidate approvals and source
-diagnostics without depending on a separate review HTTP server. See
-[web/README.md](web/README.md) for the adapter contract and review boundaries.
+Keep those local assets and their game repository backed up together. See
+[operations and recovery](web/OPERATIONS.md) for the backup and restore boundary.
+Never commit credentials, PINs, model caches, generated assets, personal paths
+or local production state. Third-party skills remain pinned with their license
+and provenance records. No historical approval or generated asset is restored
+merely by cloning this repository.

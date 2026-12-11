@@ -9,9 +9,25 @@ metadata:
 
 Use `~/AIStudio/tools/phosphene-client/phosphene_client.py` with the local Phosphene panel (`http://127.0.0.1:8198`). This skill works in Codex and OpenCode Devstral: both can invoke the same Python client from a shell. Generated files stay in `~/AIStudio/outputs/video/`; do not move them into a game repository until reviewed. Never overwrite existing assets.
 
+## Coordinated studio workflow
+
+For production work coordinated by AIStudio, prefer the supported submission
+through Studio queue / Tools or the local API documented in
+`~/AIStudio/web/API.md` (port 8420). Submit kind `video` with mode `t2v` or `i2v` for LTX, or `keyframe` with both images for H3 if appropriate and supported. Check live provider capabilities.
+Record the returned attempt ID, respect the existing queue order and pause
+state, and inspect the final candidate in Review & Validation. A submission
+is not a completed asset or an approval. Do not resume a paused queue or
+approve/publish an asset without authorization.
+
+The CLI workflow below is for deliberate standalone execution, including
+features not exposed by the queue. It does not automatically create a managed
+job. Before direct GPU generation, coordinate with the operator to pause the
+queue, drain active attempts and verify provider/scheduler idle state. Do not
+launch competing work or bypass locks. Read-only diagnostics remain available.
+
 ## Required workflow
 
-1. Check `http://127.0.0.1:8198/status` before generation. Confirm `current` is null, `queue` is empty, and `gpu.busy` is false. Respect the installed tier and its T2V/I2V limits. On this Mac the tier is Compact, LTX-2.5 base Q4, T2V/I2V only, with a 768 px maximum side. High, extend, keyframe, Q8 and Hailuo H3 are not supported here. Do not install H3 or optional music engines.
+1. Check `http://127.0.0.1:8198/status` before generation. Confirm `current` is null, `queue` is empty, and `gpu.busy` is false. Respect the installed tier and its T2V/I2V limits. The installed tier, supported modes, cached models and available quality presets can change. Inspect live LTX/H3 capabilities rather than assuming a fixed tier; select only a supported preset within the memory limits. Do not install optional models without authorization.
 2. Choose T2V for a scene made from text or I2V to animate reviewed source artwork. For I2V, use a valid existing PNG/JPG and explicitly describe restrained motion, camera movement, and elements that should remain stable.
 3. Use concise prompts that describe shot size, camera path, subject/environment action, atmosphere, lighting, palette, and continuity. Avoid requesting complex simultaneous motion in short clips.
 4. Run the client through the shared scheduler, which serializes video with art and music jobs:

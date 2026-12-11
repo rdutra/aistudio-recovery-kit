@@ -1,5 +1,7 @@
 # AudioGen SFX client
 
+For coordinated production, use **Tools → Sound effects** in [AIStudio](../../web/README.md). Enable/disable controls new dispatch, not a resident daemon; audio jobs load on demand. The standalone CLI does not create managed queue entries. Pause/drain coordinated work before using it directly.
+
 This isolated Python 3.12 environment wraps the upstream `mlx-audiocraft` AudioGen CLI and saves sound effects with JSON sidecars under `~/AIStudio/outputs/sfx`. The upstream AudioGen command currently documents prompt, duration, output, and optional model selection; it does not document a seed option, so this wrapper does not claim reproducibility by seed.
 
 ## Setup

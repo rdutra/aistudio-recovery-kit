@@ -1,5 +1,7 @@
 # Game character animation generator
 
+For coordinated production, prefer **Studio queue → Registered animation** with a validated JSON specification. The independent worker uses this generator for direct submissions; project adapters can retain their own semantic and owner-review gates. See [Control Center](../../web/README.md). CLI examples below are standalone and do not automatically enter the queue.
+
 **Backend selection:** Prefer registered H3 keyframes for full-frame illustrated motion and the CPU-only [cutout rig renderer](../rig-animation/README.md) for suitable modular or mechanical animations. Choose based on the project art direction and motion requirements. Both produce review packs, not production approval.
 
 This is a narrow orchestrator for 2D game-character image-to-video work. It reuses the existing Phosphene client, shared GPU scheduler, sprite processor and technical QA. It does not implement a video API, queue, scheduler, image generator, or game-publishing step.

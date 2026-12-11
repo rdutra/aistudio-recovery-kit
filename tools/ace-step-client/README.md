@@ -1,5 +1,7 @@
 # ACE-Step 1.5 client
 
+For coordinated production, use **Tools → Music** in [AIStudio](../../web/README.md). Start/stop the studio-owned API there, submit prompts to the unified queue, and review the resulting candidate. This CLI is a standalone client; it does not create a managed queue entry. For direct work, drain/pause the studio queue and use the shared GPU scheduler. Advanced CLI flags such as `--thinking` are not exposed in the current managed form.
+
 A standalone Python client for the ACE-Step API at http://127.0.0.1:8001.
 It submits text-to-music jobs, polls status, downloads the generated MP3, and
 writes a JSON sidecar with the prompt, requested duration, task ID, and server

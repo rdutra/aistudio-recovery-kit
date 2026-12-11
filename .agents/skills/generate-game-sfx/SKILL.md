@@ -9,6 +9,22 @@ metadata:
 
 Use local AudioGen to create a sound effect from a concise, literal prompt. Preserve the requested gameplay function, material, action, environment, and timing. Avoid adding story or setting details the user did not provide.
 
+## Coordinated studio workflow
+
+For production work coordinated by AIStudio, prefer the supported submission
+through Studio queue / Tools or the local API documented in
+`~/AIStudio/web/API.md` (port 8420). Submit kind `sfx` with prompt and duration; enable AudioGen from Tools. The managed adapter exports WAV and does not expose all standalone options.
+Record the returned attempt ID, respect the existing queue order and pause
+state, and inspect the final candidate in Review & Validation. A submission
+is not a completed asset or an approval. Do not resume a paused queue or
+approve/publish an asset without authorization.
+
+The CLI workflow below is for deliberate standalone execution, including
+features not exposed by the queue. It does not automatically create a managed
+job. Before direct GPU generation, coordinate with the operator to pause the
+queue, drain active attempts and verify provider/scheduler idle state. Do not
+launch competing work or bypass locks. Read-only diagnostics remain available.
+
 ## Client
 
 - Directory: `~/AIStudio/tools/mlx-audiocraft`

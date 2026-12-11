@@ -9,6 +9,22 @@ metadata:
 
 Use Phosphene's local FLUX 3 Klein image engine for new game-art images. It runs on this Mac through Pinokio and Phosphene's supported image API. Keep generated source assets under a new, unique folder inside `~/AIStudio/outputs/images/<category>/`; do not import them into a game repository unless explicitly asked. Preserve generated images and never overwrite an existing asset.
 
+## Coordinated studio workflow
+
+For production work coordinated by AIStudio, prefer the supported submission
+through Studio queue / Tools or the local API documented in
+`~/AIStudio/web/API.md` (port 8420). Submit kind `image` with prompt, seed, aspect and optional reference.
+Record the returned attempt ID, respect the existing queue order and pause
+state, and inspect the final candidate in Review & Validation. A submission
+is not a completed asset or an approval. Do not resume a paused queue or
+approve/publish an asset without authorization.
+
+The CLI workflow below is for deliberate standalone execution, including
+features not exposed by the queue. It does not automatically create a managed
+job. Before direct GPU generation, coordinate with the operator to pause the
+queue, drain active attempts and verify provider/scheduler idle state. Do not
+launch competing work or bypass locks. Read-only diagnostics remain available.
+
 ## Inspect the live engine
 
 Check Phosphene with `GET /agents/info` or the `phosphene status` command, then inspect `GET /image/engine_status` for the selected FLUX 3 preset, cache state, and hardware fit. Do not assume settings from the last session. The current 24 GB Mac supports `flux3_distilled_q4`; Q6 and Q8 require a larger machine. The Q4 weights are cached here, while the isolated FLUX 3 worker installs on first use. Use a small canvas and at most one reference image on this Mac. The FLUX 3 validator requires dimensions divisible by 16 and at most 768×768 pixels’ worth of area below 32 GB RAM. For the supported small presets, use `1:1s` (512×512), `16:9s` (768×432), or `9:16s` (432×768).

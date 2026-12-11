@@ -1,10 +1,12 @@
 # AIStudio Quickstart
 
-Step-by-step restore for the Apple Silicon Mac. Start at step 1 after a factory reset; skip steps for software that is already installed.
+Install, restore and run AIStudio on an Apple Silicon Mac. Skip prerequisites
+that are already installed. For normal day-to-day use, start at step 4.
 
-## 1. Install the prerequisites and get this repo
+## 1. Install prerequisites and clone
 
-Install Xcode Command Line Tools and Homebrew. Homebrew's current install instructions are at [brew.sh](https://brew.sh). Then install GitHub CLI, authenticate to the account that can read this private repo, and clone it into the expected path:
+Install Xcode Command Line Tools and Homebrew (see [brew.sh](https://brew.sh)).
+Authenticate GitHub CLI to an account with access to the repository:
 
 ```sh
 xcode-select --install
@@ -14,84 +16,150 @@ gh repo clone rdutra/aistudio-recovery-kit ~/AIStudio
 cd ~/AIStudio
 ```
 
-If `xcode-select --install` says the tools are already installed, continue.
+Use the primary checkout at `~/AIStudio`; tools and scheduler paths expect it.
+If the command-line tools are already installed, continue.
 
-## 2. Install the tools and skills
+## 2. Install studio tools
 
 ```sh
 ./install.sh
+./install.sh --check
 ```
 
-This installs the Homebrew dependencies, dmux with tmux, Codex CLI, Pinokio, the local Python clients, and ACE-Step 1.5. It also registers all 39 versioned skills as symlinks from `~/.agents/skills/` into the repository's `.agents/skills/` and creates the output folders. To install just the skills, use `./install.sh --skills-only`; check registration with `./install.sh --check`. Existing skill copies are backed up; divergent entries require explicit `--backup-conflicts` in skills-only mode. Pinokio generates and manages its own two skills separately.
+The installer provisions Homebrew dependencies, tmux/dmux, Codex CLI, Pinokio,
+ACE-Step 1.5, Python tool environments, the web application and 39 skills.
+It links complete skill folders in `~/.agents/skills` to the canonical
+`.agents/skills/` directory. Pinokio's generated skills remain separate.
+Use `./install.sh --skills-only` for skill registration without reinstalling
+tools, `--dry-run` to preview registration, and `--backup-conflicts` only
+when intentionally replacing divergent local skills (with backups).
 
-Open Pinokio once and finish its first-run setup:
+Open Pinokio and complete first-run setup:
 
 ```sh
 open ~/Applications/Pinokio.app
+codex
 ```
 
-Run `codex` once and sign in with your ChatGPT account. If you use the ChatGPT desktop app, install it separately from [chatgpt.com/download](https://chatgpt.com/download) and sign in there too. Connected plugins, API credentials, and login state are deliberately not copied from the old computer.
+Sign in to Codex for agent and Terra semantic-review use. The optional ChatGPT
+desktop app, connected services, API credentials and login state are configured
+separately.
 
-## Optional: open the control center
-
-The full installer also builds the web interface. Start it with `./studio.sh start`
-and open `http://127.0.0.1:8420` (or `./studio.sh open`). Use
-`./install.sh --web-only` to update just the web dependencies and frontend after
-stopping the web server. The Studio queue supports generation submissions, reordering, cancellation, retries
-and revision-bound review. The new queue starts paused; resume it explicitly.
-Registered unified production tasks share the global order. In Tools, start
-ACE-Step or enable AudioGen and submit audio prompts. Phosphene is managed by
-Pinokio.
-
-## 3. Install the models
-
-Download the Hugging Face models used by sound-effects and music workflows:
+## 3. Install models
 
 ```sh
 ./scripts/download-audio-models.sh
 ```
 
-This downloads AudioGen Medium, T5 Large, ACE-Step 1.5, and the ACE-Step 5Hz language model into the standard Hugging Face cache. The first download takes time and several gigabytes. Some model repositories may require accepting their license or signing in to Hugging Face.
+The script downloads AudioGen Medium, T5 Large, ACE-Step 1.5 and its 5 Hz
+language model into the Hugging Face cache. Some models require login or license
+acceptance. Check model terms and hardware requirements before download/use.
+AudioGen Medium weights are non-commercial.
 
-Install Phosphene from Pinokio's UI: open **Discover**, find **Phosphene**, and select **Install**. The base LTX video engine requires substantial disk space (about 27.5 GB before first start, with about 10.7 GB of core extras downloading afterward). When installation finishes, click **Start** and wait for Phosphene to report ready at `http://127.0.0.1:8198`. Optional FLUX 3 image presets, Q8, High, Hailuo H3, YuE2, and character-training models are separate downloads; install those only if you plan to use those features.
+Install Phosphene through Pinokio **Discover**, start it, and install the
+desired compatible FLUX 3, LTX and H3 presets. Model downloads can require
+many gigabytes. Use live provider capability checks rather than assuming all
+presets are supported; the studio's small image presets target limited-memory
+Apple Silicon machines. Phosphene should respond at http://127.0.0.1:8198.
 
-## 4. Start the services
-
-Open a terminal in `~/AIStudio` and start ACE-Step's local API:
-
-```sh
-cd ~/AIStudio/tools/ACE-Step-1.5
-./start_api_server_macos.sh
-```
-
-Leave this terminal open while generating music. The API client uses `http://127.0.0.1:8001`. Start Phosphene from Pinokio when you need image or video generation. AudioGen runs on demand.
-
-## 5. Start dmux agents
-
-In another terminal:
+## 4. Open the Control Center
 
 ```sh
 cd ~/AIStudio
-dmux
+./studio.sh start
+./studio.sh open
 ```
 
-Use dmux to create a Codex agent or pane in this repository. Codex CLI must be installed and signed in. Ask an agent to use the matching skill by name; the skills are installed globally, and dmux worktrees can use the shared `~/AIStudio/tools` and `~/AIStudio/outputs` paths.
+The application runs at http://127.0.0.1:8420. This starts both the web server
+and the independent worker. A fresh queue is paused by default. Existing
+installations retain their last persisted queue state.
 
-Example requests:
+**Overview** shows provider and resource status. In **Projects**, register a
+game root and optionally an asset directory; choose Shared studio if there is
+no game yet. Registration does not install production adapters or import
+game animations automatically.
 
-- **Image:** “Use `$generate-game-art` to make an original equipment concept for a cursed Viking altar. Save it as `cursed-altar-detail`.”
-- **Music:** “Use `$generate-game-music` to make a 30-second exploration cue with low strings and distant horns. Save it as `misty-fjord-exploration`.”
-- **Sound effect:** “Use `$generate-game-sfx` to make a five-second iron shield impact with a sharp clang and short resonant tail. Save it as `iron-shield-impact`.”
-- **Video:** “Use `$generate-game-cinematic` to make a five-second slow establishing shot over a foggy fjord. Save it as `fjord-establishing`.”
+## 5. Submit a first job
 
-The skills route the jobs through the shared GPU scheduler where supported and preserve existing output files. Generated media and JSON sidecars are placed under `~/AIStudio/outputs/images`, `music`, `sfx`, or `video`.
+With Phosphene ready, open **Studio queue**, select Image and enter:
 
-## 6. After setup
+- Title: `Coastal observatory concept`
+- Prompt: `Original flat-shaded adventure game observatory at dusk, readable silhouettes, no text`
+- Aspect: `16:9s`
+- Seed: `42`
 
-- If an audio generator reports missing weights, rerun `./scripts/download-audio-models.sh`. For images and videos, install the selected compatible preset in Phosphene.
-- If a service is unavailable, start its app: ACE-Step in its terminal, Phosphene in Pinokio.
-- Back up `outputs/` separately if you want to preserve generated assets. It is intentionally not stored in Git.
-- Keep the machine on power and avoid starting multiple heavy model downloads or generations at the same time.
+Choose Add to queue. Inspect the engine and output-type labels, then resume
+the queue when ready. The worker checks provider availability, memory, disk
+and the shared GPU scheduler before claiming work. The output candidate is
+stored under `outputs/studio-jobs/<attempt-id>/`. Check execution logs or
+the worker message if the job waits.
 
+For video, select LTX T2V/I2V or H3 keyframes; H3 needs both start and end
+images. For registered character animation, submit a validated JSON spec
+(see [animation guide](tools/game-animation/README.md)). Paths must be
+absolute or `~/...` and inside the chosen project or shared outputs.
 
-See [README.md](README.md) for exact image, video, animation, CPU recovery, validation and test commands. Local game production controllers and outputs must be backed up separately.
+For audio, open **Tools**:
+
+- ACE-Step: Start / enable, then enter a music prompt and duration (5–120 s).
+  The service starts with lazy model loading. Stop / disable requires idle
+  telemetry and a studio-owned process.
+- AudioGen: Enable, then enter a sound-effect prompt and duration (0.5–15 s).
+  It loads on demand, not as a permanent service.
+
+All five direct submission types share one dispatch order. The current
+resource gate requires Phosphene telemetry even for audio work.
+
+## 6. Manage and review work
+
+Drag pending jobs or use up/down arrows. Pause prevents new claims but does
+not cancel the active attempt. Cancel a queued job immediately; active work
+must stop through a matching provider receipt or drain safely. Retry creates
+a new attempt, preserving previous artifacts; it does not change the prompt.
+
+Open **Review & Validation** to inspect generated candidates and their
+reports. Review supported project-specific animations and pose pairs using
+the project's existing owner PIN. Direct studio candidates have their own
+digest-bound approval record. Visual acceptance does not replace technical
+QA, semantic QA, loop checks, import or playtesting. Ambient effects belong
+in in-game validation, not isolated-texture approval.
+
+A new installation includes the direct studio candidate workspace. A
+production catalog appears only after restoring/registering a trusted local
+adapter. See [adapter documentation](web/API.md).
+
+## 7. Work with agents
+
+Run `dmux` or `codex` from the primary checkout. All 39 skills are linked
+globally. Ask for the matching `$generate-game-art`,
+`$generate-game-animation`, `$generate-game-cinematic`,
+`$generate-game-music`, `$generate-game-sfx` or `$validate-game-assets`
+skill. Prefer submitting supported generation requests to the local
+[queue API](web/API.md) when coordinating production work. There is no
+automatically installed MCP server or automatic import of standalone
+CLI-generated jobs. Skills still document direct CLI workflows; use those
+only with the queue paused and active work drained, unless performing
+read-only or CPU-only diagnostics that are safe for the current state.
+Do not overwrite production outputs.
+
+## 8. Maintenance and restore
+
+```sh
+./studio.sh status
+./studio.sh worker-status
+./studio.sh logs
+./studio.sh worker-logs
+```
+
+For updates: pause the queue, let the active attempt drain, stop the worker,
+verify it is stopped, then stop the web server, run `./install.sh --web-only`
+and start the studio. Resume explicitly once verified.
+
+Back up `.studio/`, `outputs/`, local controller code and project data
+before a reset. Git alone restores tools, skills and schemas, not queued
+work, model caches, approval history or generated assets. See
+[backup and recovery](web/OPERATIONS.md) before copying SQLite or restoring
+a production adapter. The retired port 8765 review server is not required.
+
+For detailed commands and troubleshooting, see [README.md](README.md),
+[Control Center](web/README.md) and [operations](web/OPERATIONS.md).

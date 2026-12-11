@@ -12,6 +12,16 @@ Run the studio tool commands from the primary checkout at `~/AIStudio` (not the 
 
 Use the reusable validator in `tools/vision-validator/` for semantic review. Read its README and the applicable asset-generation specification before composing a request. This evaluation supplements technical QC. It does not prove artistic correctness, repair artwork, or authorize publication.
 
+## Integrated review workspace
+
+Use AIStudio Review & Validation (`http://127.0.0.1:8420/#validation`)
+for managed candidates and registered project evidence. Preserve native
+revision-bound owner decisions; never create duplicate approval records.
+Technical and semantic validation are separate from owner playback and
+in-game acceptance. Ambient effects require evaluation in the composed
+scene, not isolated texture approval. The retired port 8765 server is
+not required. See `~/AIStudio/web/README.md` and `~/AIStudio/web/API.md`.
+
 ## Workflow
 
 1. Gather approved character references, scene references, candidate source images, sprite sheets, and the relevant written character, camera, composition, prop, action, and narrative requirements.
