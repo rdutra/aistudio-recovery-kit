@@ -37,7 +37,7 @@ The portable Git repository is not a full backup of a production studio.
 
 | Location | Contents / restore requirement |
 |---|---|
-| `.studio/studio.sqlite3` | Projects, queue order, attempts, events, direct approvals, engine preferences and imported production catalog |
+| `.studio/studio.sqlite3` | Projects, queue order, attempts, events, direct approvals, engine preferences, coverage requirements/playtest records and imported production catalog |
 | `.studio/job-inputs/` | Immutable input snapshots for direct jobs and retries |
 | `.studio/adapters/`, `.studio/external-queues.json` | Trusted local production and validation adapter scripts/configuration |
 | `outputs/studio-jobs/` | Direct attempts, logs, media, manifests and production adapter request/result files |

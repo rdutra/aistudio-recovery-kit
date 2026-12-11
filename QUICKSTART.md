@@ -128,6 +128,10 @@ digest-bound approval record. Visual acceptance does not replace technical
 QA, semantic QA, loop checks, import or playtesting. Ambient effects belong
 in in-game validation, not isolated-texture approval.
 
+Open Animation coverage after selecting a project to register requirements,
+compare installed atlas evidence and record actual in-game playtests. Coverage
+findings do not modify the generation queue.
+
 A new installation includes the direct studio candidate workspace. A
 production catalog appears only after restoring/registering a trusted local
 adapter. See [adapter documentation](web/API.md).

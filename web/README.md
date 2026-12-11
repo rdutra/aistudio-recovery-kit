@@ -1,4 +1,4 @@
-# AIStudio Control Center — v0.5.0
+# AIStudio Control Center — v0.6.0
 
 [Quickstart](../QUICKSTART.md) · [API and adapter contracts](API.md) · [Operations and recovery](OPERATIONS.md)
 
@@ -30,6 +30,7 @@ generation. See [operations](OPERATIONS.md) for safe updates and shutdown.
 | Overview | Phosphene and ACE health, resource telemetry and current engine jobs |
 | Projects | Register project roots, target engine and optional asset directories |
 | Asset library | Search media, play previews and inspect adjacent manifest/QC evidence |
+| Animation coverage | Reconcile declared requirements, generation identity, installed atlases, bindings and playtest evidence |
 | Studio queue | Submit, reorder, pause/resume, cancel, retry, inspect attempt history |
 | Tools | ACE-Step lifecycle, AudioGen enable/disable, audio prompt submission |
 | Review & Validation | Native production review, direct studio candidates, operations/diagnostics |
@@ -219,8 +220,36 @@ No arbitrary shell API, CORS, or multi-user/LAN authentication is
 provided. Source adapters are trusted operator-installed scripts.
 
 Not yet implemented: visual animation-spec authoring, automatic
-game-engine coverage/integration checks, unified cross-source historical
+automatic game-engine discovery and publication, unified cross-source historical
 approval storage, full engine lifecycle control for Pinokio, native
 MCP service, and full standalone generation-option coverage. Live
 engine support is discovered at runtime; the available queue features
 are not proof that every model/preset has been integration-tested.
+
+
+## Animation Coverage Registry
+
+Select a project, then open Animation coverage. Reconcile reads the current
+SQLite queue, declared requirement records and local project files, plus
+optional trusted source evidence. Requirements are scoped by canonical project
+root and contain stable IDs, character, scene, priority, disposition, notes,
+explicit source job or direct attempt lineage, registered manifest paths and
+literal code probes. Add or edit requirements in the UI; advanced evidence
+mappings use JSON. No generation is automatically submitted, reordered or
+cancelled. An obsolete/deferred flag is an audit finding, not a scheduler rule.
+
+Atlas evidence checks frame count, the presence of `sheet_rgba.png`, available
+recorded SHA-256, and review provenance against the latest linked source
+decision. Missing or partial families, rejected/outdated revisions, unknown
+source evidence, and multiple live attempts remain distinguishable. Static
+binding evidence is a project-relative literal match, not semantic analysis
+or proof that an execution path is exercised. Playtest recording is explicit
+and binds to the current evidence digest; changes invalidate that observation.
+Technical status and owner visual approval are separate from integration.
+
+A generic project starts with no requirements. The current local Godot project
+has an explicitly mapped initial registry, populated by a local seed script.
+There is no universal Godot parser, automatic scene discovery, or complete
+asset-dependency graph yet. The generic registry can be used by other engines
+with the same registered atlas convention and project-relative probes. New
+engine-specific interpretation belongs in adapters, not in the core.

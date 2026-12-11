@@ -89,6 +89,9 @@ All paths below are relative to `/api`.
 | POST /projects | name, root, optional asset_root and engine (default generic) |
 | POST /projects/{project_id}/engine | engine: change target engine metadata |
 | DELETE /projects/{project_id} | Unregister; does not delete project files |
+| GET /projects/{project_id}/coverage | Reconcile coverage requirements with current evidence |
+| POST /projects/{project_id}/coverage/requirements | Upsert explicit requirement by stable ID |
+| POST /projects/{project_id}/coverage/playtest | Record an explicit playtest observation for the current evidence digest |
 | GET /assets, /assets/detail, /assets/media | Scoped library inspection and media |
 | GET /skill-packs | Versioned families and project engine recommendations |
 | GET /skills, /skills/{name} | Inspect versioned skill registry (list includes pack ID) |
@@ -255,3 +258,24 @@ game-specific and out of the portable repository.
 
 See [operations](OPERATIONS.md) before integrating or restoring a
 production controller.
+
+
+## Coverage registry
+
+Requirement fields: `id`, `title`, optional `character`, `scene`, `priority`
+(P0–P3), `disposition` (required/optional/deferred/obsolete/unassessed), `note`,
+`source`, `job_id`, `studio_lineage`, `manifests` (project-relative JSON paths),
+`probes` (objects containing project-relative `path` and literal `contains`).
+Use a source/job pair or direct studio lineage, not both. Unmapped requirements
+are not proof of missing assets. No generated asset or queue order is modified.
+Playtest POST requires `id`, current report `digest`, and a specific `note`
+from an actual operator playtest. Changed evidence invalidates old observations.
+
+An optional local `coverage_adapter` script is registered alongside the existing
+source in `.studio/external-queues.json`, with `coverage_project_root` equal to
+the canonical registered project root and matching `project_id`. The script
+receives `{ "project_root": "..." }` on stdin and prints a JSON object with
+`jobs` keyed by source job ID, each containing `kind` (animation or other),
+`status`, `decision` and optional `review_hash`. It must be read-only and must
+not start the controller. Missing source evidence is reported separately.
+Project-specific requirement mappings and seed scripts are local configuration.

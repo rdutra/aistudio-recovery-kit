@@ -33,7 +33,7 @@ MEDIA = {".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "decoded_frames", "frames", "source_frames"}
 REPORTS = ("manifest.json", "generation-manifest.json", "qc_report.json", "report.json",
            "validation-report.json", "generation_manifest.json")
-app = FastAPI(title="AIStudio Control Center", version="0.5.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="AIStudio Control Center", version="0.6.0", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
@@ -521,6 +521,41 @@ def validation_operations(source:str):return validation_call(validation.operatio
 def validation_operations_logs(source:str,payload:ValidationDiagnostics):
     return validation_call(validation.operations,STATE,source,payload.pin)
 
+
+import coverage_registry as coverage
+class CoveragePlaytest(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    id:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,160}$")
+    digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+    note:str=Field(min_length=1,max_length=1800)
+def coverage_project(project_id):
+    with db() as conn:
+        p=conn.execute("SELECT * FROM projects WHERE id=?",(project_id,)).fetchone()
+        if not p:raise HTTPException(404,"Project not found")
+        return dict(p)
+@app.get("/api/projects/{project_id}/coverage")
+def project_coverage(project_id:int):
+    return coverage.report(studio_store(),coverage_project(project_id))
+@app.post("/api/projects/{project_id}/coverage/requirements")
+def coverage_requirement(project_id:int,payload:coverage.Requirement):
+    p=coverage_project(project_id)
+    try:
+        for path in payload.manifests+[x.path for x in payload.probes]:coverage.scoped(Path(p["root"]).resolve(),path)
+    except (ValueError,OSError) as exc:raise HTTPException(422,str(exc))
+    with studio_store().tx() as c:coverage.upsert(c,p,payload)
+    return {"saved":payload.id}
+@app.post("/api/projects/{project_id}/coverage/playtest")
+def coverage_playtest(project_id:int,payload:CoveragePlaytest):
+    p=coverage_project(project_id);store=studio_store()
+    row=next((r for r in coverage.report(store,p)["rows"] if r["id"]==payload.id),None)
+    if not row or row["digest"]!=payload.digest or not row["installed"] or row["binding"]!="matched" or row["provenance"] in ("different_revision","rejected_revision") or row["status"] in ("obsolete","deferred","invalid_evidence"):
+        raise HTTPException(409,"Coverage evidence changed or is not eligible for a playtest record")
+    if not payload.note.strip():raise HTTPException(422,"Record what you actually tested")
+    with store.tx() as c:
+        current=c.execute("SELECT definition FROM coverage_requirements WHERE project_root=? AND id=?",(p["root"],payload.id)).fetchone()
+        if not current or coverage.Requirement.model_validate_json(current[0]).model_dump()!=coverage.Requirement.model_validate({k:row[k] for k in coverage.Requirement.model_fields}).model_dump():raise HTTPException(409,"Requirement changed")
+        c.execute("UPDATE coverage_requirements SET playtest_digest=?,playtest_note=?,playtested_at=? WHERE project_root=? AND id=?",(payload.digest,payload.note,datetime.now(timezone.utc).isoformat(),p["root"],payload.id))
+    return {"recorded":payload.id}
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
