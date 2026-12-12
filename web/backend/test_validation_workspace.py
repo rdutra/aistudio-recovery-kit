@@ -33,6 +33,14 @@ class ValidationTests(TestCase):
         self.assertEqual(r.status_code,200);self.assertNotIn("private",r.text);self.assertIn("[redacted]",r.text)
         self.assertEqual(self.client.get("/api/validation/fixture/report",params={"item":"fixture","path":"report.json","digest":"b"*64}).status_code,409)
         self.assertEqual(self.client.get("/api/validation/fixture/report",params={"item":"fixture","path":"preview.png","digest":"a"*64}).status_code,404)
+    def test_rejection_flags_and_source_project_filter(self):
+        self.row.update(has_rejection=True,rejection_count=3);self.write_adapter()
+        (self.state/'external-queues.json').write_text(json.dumps([{'id':'fixture','validation_adapter':'example.py','project_id':1}]))
+        self.assertEqual(len(self.client.get('/api/validation/sources',params={'project_id':1}).json()),1)
+        self.assertEqual(self.client.get('/api/validation/sources',params={'project_id':2}).json(),[])
+        r=self.client.get('/api/validation/fixture/catalog').json()['items'][0]
+        self.assertTrue(r['has_rejection']);self.assertEqual(r['rejection_count'],3)
+
     def test_verified_media_rejects_modified_bytes(self):
         p={"path":"preview.png","sha256":self.item["assets"][0]["sha256"]}
         self.assertEqual(self.client.get("/api/validation-media",params=p).content,b"fixture")

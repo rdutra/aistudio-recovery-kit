@@ -6,9 +6,12 @@ next wave. Owner feedback remains guidance, not an intermediate gate.
 """
 import copy, datetime as dt, json, hashlib
 from pathlib import Path
+import semantic_quality_policy as sq
+# Keep lightweight catalog imports free of image-processing dependencies.
+import re
 
 VERSION = 'terra-auto-v1'
-FAILURES = {'SEMANTIC_FAIL','TECHNICAL_FAIL','BLOCKED','REVIEW_REQUIRED',
+FAILURES = {'LOCAL_MOTION_FAIL','SEMANTIC_FAIL','TECHNICAL_FAIL','BLOCKED','REVIEW_REQUIRED',
             'LOOP_REVIEW_REQUIRED','CANDIDATE_REVIEW_REQUIRED','POSE_REVIEW_REQUIRED',
             'OWNER_REJECTED_HOLD','RESOURCE_WAIT','OWNER_APPROVED_NEEDS_LOOP','OWNER_APPROVED_GAIT_PARTIAL'}
 COMPLEX = {'walking','running','turning','standing_up','sitting_down','transition','composite','object_interaction'}
@@ -73,30 +76,41 @@ def compact_feedback(report,limit=850):
         if len(notes)>=4:break
     return ' '.join(notes)
 
-def corrected(spec,report,owner_note,attempt):
+def corrected(spec,report,owner_note,attempt,strategy=None):
     result=copy.deepcopy(spec)
     base=base_motion(result.get('motion_notes',''))
     note=('\nOwner final-playback feedback (mandatory): '+owner_note.strip()) if owner_note else ''
     advice=compact_feedback(report)
     result['motion_notes']=base+note+'\n[Tera automatic correction] '+STRATEGIES[(attempt-1)%len(STRATEGIES)]+(' '+advice if advice else '')
+    if strategy in ('anchored_idle_h3','positive_idle_ltx') and result.get('action')=='idle':
+        result['motion_notes']=base+note+'\n[Tera automatic correction] Quiet held pose: planted feet and unchanged facing. Only tiny natural upper-chest breathing and, if visible, an occasional blink. Hold the supplied silhouette and composition throughout. The movement can be almost imperceptible; preserve exact neutral handoff.'
     result['generation']['seed']=(int(result['generation'].get('seed',62100))+1009+attempt*17)%2147483647
     return result
 
 REPAIRABLE={'pose_phase_and_transition_compatibility','animation_state_handoff','loop_playback_and_seam'}
 
-def evidence_route(v, record, review_id):
+def evidence_route(v, record, review_id, severity_aware=False, playback_review=False):
     if v.get('status') not in ('SEMANTIC_FAIL','REVIEW_REQUIRED','LOOP_REVIEW_REQUIRED','CANDIDATE_REVIEW_REQUIRED'):return None
     rev=Path(v.get('revision') or '')
     if not (rev/'generation-manifest.json').is_file():return None
     report=load(v.get('report'));checks=report.get('checks',[])
     if not checks:return None
     failures={c.get('name') for c in checks if c.get('status')=='FAIL'}
-    if failures-REPAIRABLE:return None
+    trim=False;admit=False
+    if severity_aware:
+        req=load(Path(v.get('report') or '/nonexistent').parent.parent/'request.json').get('specification',{})
+        prior_trim=bool(req.get('temporal_trim'))
+        admit=bool(playback_review and sq.playback_assessment(report) and req.get('verified_repair') and req.get('temporal_evidence',{}).get('all_exported_frames'))
+        assessment=sq.classify(report)
+        trim=(prior_trim or sq.pacing_only(report)) and load(rev/'source/animation-spec.json').get('loop_behavior')=='one_shot'
+        if assessment['blockers'] and not trim:return None
+        failures={x['name'] for x in assessment['repairable']}
+    elif failures-REPAIRABLE:return None
     g=load(rev/'generation-manifest.json');q=load(g.get('qa_report'))
     if not q.get('checks') or any(c.get('status')=='FAIL' for c in q['checks']):return None
-    key=hashlib.sha256(json.dumps([str(rev.resolve()),review_id],sort_keys=True).encode()).hexdigest()
+    key=hashlib.sha256(json.dumps([str(rev.resolve()),review_id]+([sq.VERSION] if severity_aware else [])+(['endpoint-hold-trim-v1'] if trim else [])+([sq.PLAYBACK_POLICY_VERSION, str(v.get('report'))] if admit else []),sort_keys=True).encode()).hexdigest()
     if key in record.get('evidence_attempts',[]):return None
-    return {'key':key,'repair_first':True,'explicit_endpoint_failure':bool(failures)}
+    return {'key':key,'repair_first':True,'explicit_endpoint_failure':bool(failures),'trim_holds':trim,'admit_reviewed_playback':admit}
 
 def plan(job,v,state,manifest,review=None,processed=None,now=None):
     if not manifest.get('retry_policy',{}).get('autonomous_terra'):return None
@@ -128,8 +142,12 @@ def plan(job,v,state,manifest,review=None,processed=None,now=None):
     review_only=not pose and v.get('status')=='BLOCKED' and not v.get('report') and (rev/'generation-manifest.json').is_file()
     ltx_failures=int(record.get('ltx_failures',0))
     if record.get('review_id')!=review_id:ltx_failures=0
-    if not ltx_failures and spec.get('generation',{}).get('engine')=='ltx' and v.get('status') in ('SEMANTIC_FAIL','REVIEW_REQUIRED'):ltx_failures=1
-    evidence=None if pose or review_only else evidence_route(v,record,review_id)
+    if not ltx_failures and spec.get('generation',{}).get('engine')=='ltx' and v.get('status') in ('LOCAL_MOTION_FAIL','SEMANTIC_FAIL','REVIEW_REQUIRED'):ltx_failures=1
+    rejected_source=False
+    if review and review.get('decision')=='VISUAL_REJECTED' and review.get('artifact') and v.get('revision'):
+        a=Path(review['artifact']).resolve();r=Path(v['revision']).resolve()
+        rejected_source=a==r or a.is_relative_to(r)
+    evidence=None if pose or review_only or rejected_source else evidence_route(v,record,review_id,sq.policy_enabled(manifest),manifest.get("retry_policy",{}).get("playback_uncertainty_owner_review") is True)
     eng='flux' if pose else 'cpu' if review_only or evidence else engine(spec,count,ltx_failures)
     return {'count':count+1,'review_id':review_id,'engine':eng,'review_only':review_only,'evidence':evidence,'pose':pose,'limit':limit,'delay':delay,'ltx_failures':ltx_failures,
             'key':[VERSION,job['id'],review_id,count+1,str(v.get('revision',''))]+(['temporal-evidence-v1',evidence['key']] if evidence else [])}
@@ -137,9 +155,10 @@ def plan(job,v,state,manifest,review=None,processed=None,now=None):
 def begin(state,job,p):
     now=dt.datetime.now(dt.timezone.utc)
     previous=state.get('terra_auto_retries',{}).get(job,{})
-    record={'evidence_attempts':list(previous.get('evidence_attempts',[])),'resource_waits':previous.get('resource_waits',0),'count':p['count'],'review_id':p['review_id'],'ltx_failures':p['ltx_failures']+int(p['engine']=='ltx'),
+    record={'historical_attempts':list(previous.get('historical_attempts',[])),'last_strategy':p.get('strategy') or previous.get('last_strategy'),'evidence_attempts':list(previous.get('evidence_attempts',[])),'resource_waits':previous.get('resource_waits',0),'count':p['count'],'review_id':p['review_id'],'ltx_failures':p['ltx_failures']+int(p['engine']=='ltx'),
             'last_engine':p['engine'],'started':now.isoformat(),
             'next_at':(now+dt.timedelta(seconds=p['delay'] if p['count']%p['limit']==0 else 30)).isoformat()}
     if p.get('evidence'):record['evidence_attempts'].append(p['evidence']['key'])
+    if p.get('historical_recovery'):record['historical_attempts'].append(p['historical_recovery']['key'])
     state.setdefault('terra_auto_retries',{})[job]=record
     return record

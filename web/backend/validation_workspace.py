@@ -8,8 +8,8 @@ import json,re,subprocess,sys
 from pathlib import Path
 from external_queues import entries,text
 
-def sources(state):
-    return [{"id":e["id"],"name":text(e.get("name"),160) or e["id"]} for e in entries(Path(state)) if isinstance(e.get("validation_adapter"),str)]
+def sources(state,project_id=None):
+    return [{"id":e["id"],"name":text(e.get("name"),160) or e["id"]} for e in entries(Path(state)) if isinstance(e.get("validation_adapter"),str) and (project_id is None or e.get("project_id")==project_id)]
 
 def invoke(state,source,payload):
     state=Path(state).resolve()
@@ -35,7 +35,7 @@ def catalog(state,source):
         i=identifier(r["id"])
         if i in seen:raise ValueError("Duplicate review identity")
         seen.add(i)
-        rows.append({**{k:text(r.get(k),2000 if k=="note" else 240) for k in ("id","title","kind","group","status","revision","owner","note")},"reviewable":r.get("reviewable") is True,"has_evidence":r.get("has_evidence") is True})
+        rows.append({**{k:text(r.get(k),2000 if k=="note" else 240) for k in ("id","title","kind","group","status","revision","owner","note")},"reviewable":r.get("reviewable") is True,"has_evidence":r.get("has_evidence") is True,"has_rejection":r.get("has_rejection") is True,"rejection_count":max(0,min(10000,int(r.get("rejection_count") or 0)))})
     return {"items":rows}
 
 def detail(state,source,item,outputs):

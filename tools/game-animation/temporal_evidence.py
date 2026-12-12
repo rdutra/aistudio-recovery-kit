@@ -41,6 +41,12 @@ def augment(request, revision, dest, family=None):
             images,summary=frame_evidence(fs,c['fps'],dest,name,c['loop']);assets.extend(images);summaries[name]=summary
         request['assets']=assets
         request['specification']['verified_repair']={'kind':f['kind'],'boundary_checks':f['boundary_checks'],'source_generation_sha256':f['source_generation_sha256'],'endpoint_correction':f.get('endpoint_correction',{}),'runtime_contract':f['runtime_contract']}
+        if f.get('idle_recovery'):
+            request['specification']['idle_recovery']=f['idle_recovery']
+            request['specification']['idle_recovery_guidance']='Assess only the derivative; preserve the original action and references. Quiet idle motion is intentional. Inspect localized seam and anatomy if applicable.'
+        if f.get('temporal_trim'):
+            request['specification']['temporal_trim']=f['temporal_trim']
+            request['specification']['temporal_trim_guidance']='Evaluate the shortened derivative only. Original generation duration and old hold timing are historical; the actual motion frames are retained. A shorter one-shot is intentional.'
         request['specification']['technical_nonpasses_before_repair']=request['specification'].pop('technical_nonpasses',[])
         request['specification']['technical_qa_status']='Source technical QA has no hard FAIL; derivative verified by deterministic finalizer. Original nonpasses are pre-repair evidence, not derivative results.'
         request['specification']['loop_selection']='See verified_repair and measured derivative seam; no claim of continuous playback.'
@@ -49,3 +55,35 @@ def augment(request, revision, dest, family=None):
         request['video_sampling']={'representative_count':24,'individual_frame_attachments':9,'loop_boundaries_seconds':[0] if m['animation']['loop'] else []}
     request['specification']['temporal_evidence']={'version':VERSION,'all_exported_frames':True,'measurements':summaries,'guidance':'Review chronological native-resolution frames and measured adjacent-frame changes. Judge visible action and continuity from all available evidence; mark unresolved visual issues REVIEW_REQUIRED. No continuous playback has been examined. Do not treat exact endpoints alone as natural motion.'}
     return request
+
+
+def verify_review_binding(revision,family,report,report_path):
+    """Check the exact exported chronological evidence, not just a matching name.
+
+    Rebuild derivative evidence in temporary storage; compare every page hash
+    with the actual validated input manifest and the immutable request. This
+    also supports preexisting reports that predate a direct family hash field.
+    """
+    import tempfile,hashlib,copy
+    revision=Path(revision).resolve();family=Path(family).resolve();report_path=Path(report_path)
+    if not family.is_relative_to(revision):raise ValueError('Family outside source revision')
+    request=json.loads((report_path.parent.parent/'request.json').read_text())
+    spec=request.get('specification',{});repair=spec.get('verified_repair',{});f=verify(family)
+    if not spec.get('temporal_evidence',{}).get('all_exported_frames') or not repair:raise ValueError('No complete derivative review evidence')
+    for key in ('kind','boundary_checks','source_generation_sha256','endpoint_correction','runtime_contract'):
+        if repair.get(key)!=f.get(key):raise ValueError('Reviewed derivative metadata differs: '+key)
+    if spec.get('idle_recovery')!=f.get('idle_recovery'):raise ValueError('Reviewed idle recovery differs')
+    if spec.get('temporal_trim')!=f.get('temporal_trim'):raise ValueError('Reviewed trim differs')
+    if f.get('kind')=='gait_partial':raise ValueError('Incomplete family')
+    def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    if repair['source_generation_sha256']!=sha(revision/'generation-manifest.json'):raise ValueError('Source generation differs')
+    recorded={x['path']:x['sha256'] for x in report.get('inputs',{}).get('files',[]) if x.get('role')=='ordered_sprite_frames'}
+    original=[x for x in request.get('assets',[]) if x.get('role')=='ordered_sprite_frames']
+    if not original or len(recorded)!=len(original):raise ValueError('Missing reviewed frame pages')
+    with tempfile.TemporaryDirectory(prefix='review-binding-') as temp:
+        regenerated=augment(copy.deepcopy(request),revision,Path(temp)/'evidence',family)
+        fresh=regenerated['assets']
+        if len(fresh)!=len(original):raise ValueError('Reviewed page count differs')
+        for a,b in zip(original,fresh):
+            if a['label']!=b['label'] or recorded.get(a['path'])!=sha(a['path']) or recorded.get(a['path'])!=sha(b['path']):raise ValueError('Reviewed frame-page checksum differs')
+    return {'verified':True,'family_manifest_sha256':sha(family/'family_manifest.json'),'review_report_sha256':sha(report_path),'reviewed_frame_pages':len(original)}

@@ -228,8 +228,18 @@ def build_inputs(spec: dict, entries: list[dict], output_dir: Path) -> tuple[lis
 def requested_prompt(spec: dict, checks: list[str], inputs: list[dict], corrective: bool, retry_limit: int, correction_attempt: int = 0) -> str:
     requirements = json.dumps(spec.get("specification", {}), ensure_ascii=False, sort_keys=True)
     frame_note = "For videos, inspect only the supplied ordered timestamp samples and contact sheet. Never claim continuous playback inspection. Use timestamps in evidence." if any(i["role"] in {"ordered_video_contact_sheet", "timestamped_frame", "ordered_sprite_frames"} for i in inputs) else ""
+    severity_note = "For severity-aware video QA: distinguish actual structural/identity/action/continuity defects from localized cosmetic imperfections. A slight local accessory color, trim, texture or shading inconsistency should be WARN, not FAIL, if identity, pose, anatomy, action, silhouette and continuity are intact. For a cosmetic WARN, name the exact local defect in detected_issues and preserve evidence; major costume changes, exposed forbidden props, material style drift, wrong orientation/action, anatomical defects and unexplained continuity remain FAIL. For critical checks, PASS means the supplied chronological visual evidence supports the requirement, not proof of continuous playback. Do not return REVIEW_REQUIRED merely because continuous video is unavailable if the provided frames independently support that particular check. Retain REVIEW_REQUIRED when evidence genuinely cannot resolve the check; never claim naturalness or seamless timing from insufficient evidence. Loop playback remains REVIEW_REQUIRED until actual playback is reviewed." if spec.get('task_type')=='video' and spec.get('specification',{}).get('severity_aware_qa') else ""
+    action_note = ""
+    if spec.get('task_type')=='video' and spec.get('specification',{}).get('action_specific_qa'):
+        action=spec['specification'].get('action')
+        if action=='idle':action_note="Idle-specific gate: tiny motion is intentional. If stationary pose, planted contacts, anatomy, view and continuity are visibly sound, do not demand obvious breathing or a blink in a short clip. Lack of visible breathing or blink alone is not a failure; PASS the visible idle action and describe subtle-motion uncertainty separately. Mark genuine squats, steps, turns, deformation or unintended changes FAIL. Never infer smooth playback from stills."
+        elif action in ('walking','running'):action_note="Gait-specific gate: validate visible alternating phases, intended direction, contact, anatomy and stride continuity. Do not demand static feet across gait phases; natural timing and weight transfer remain playback judgments."
+        else:action_note="Action-specific gate: demand the actual requested gesture and prop ownership, not exaggerated movement; distinguish observed defects from subjective timing uncertainty."
     labels = json.dumps([{"attachment":i+1,"role":v.get("role"),"label":v.get("label")} for i,v in enumerate(inputs)],ensure_ascii=False)
     return f'''You are performing semantic visual quality review of game art. This supplements deterministic technical QC and never replaces it. Evaluate only the provided images and written requirements. Be conservative: uncertain identity, anatomy, motion, or style is REVIEW_REQUIRED. Do not infer correctness from one matching image. Do not claim that you inspected continuous video playback. {frame_note}
+
+{severity_note}
+{action_note}
 
 Reference images are labelled by role. Asset images are labelled separately. Compare identity, adult proportions, face, hair/accessories, clothing/graphics, view direction, perspective, action, requested illustration style (not necessarily pixel art), palette/shading, missing/deformed limbs, unexpected props, continuity, camera movement/morphing, and narrative compliance where relevant.
 
@@ -254,6 +264,10 @@ class Provider:
     def evaluate(self, prompt: str, images: list[Path], schema_path: Path, timeout: int, model: str | None = None) -> tuple[dict, str]:
         raise NotImplementedError
 
+
+# Optional production-scoped reservation callback; CLI standalone use is unchanged.
+from contextvars import ContextVar
+TERRA_RESERVATION=ContextVar('terra_reservation',default=None)
 
 class CodexCLIProvider(Provider):
     provider_id = "codex_cli"
@@ -291,12 +305,21 @@ class CodexCLIProvider(Provider):
             cmd = [exe, "exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="medium"', "--json", "--model", model or DEFAULT_CODEX_MODEL, "--output-schema", str(schema_path), "--output-last-message", str(out), prompt]
             for image in images:
                 cmd.extend(["--image", str(image)])
+            reserve=TERRA_RESERVATION.get()
+            if reserve is not None:reserve()
             try:
                 proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, cwd=td)
             except subprocess.TimeoutExpired as exc:
                 raise ValidationError(f"Codex provider timed out after {timeout}s; event tail: {str(exc.stdout or b'')[-2000:]}; stderr tail: {str(exc.stderr or b'')[-1000:]}") from exc
             if proc.returncode:
-                raise ValidationError(f"Codex CLI failed ({proc.returncode}): {(proc.stderr or proc.stdout)[-3000:]}")
+                events=[]
+                for line in proc.stdout.splitlines():
+                    try:event=json.loads(line)
+                    except (ValueError,TypeError):continue
+                    if event.get('type') in ('error','turn.failed'):
+                        events.append(str(event.get('error') or event.get('message') or '')[:1500])
+                detail=' | '.join(events[-4:]) or proc.stdout[-2500:]
+                raise ValidationError(f"Codex CLI failed ({proc.returncode}): event errors: {detail}; stderr: {proc.stderr[-1000:]}")
             raw = out.read_text() if out.exists() else proc.stdout
             try:
                 return json.loads(raw), proc.stdout[-12000:] + "\nSTDERR:\n" + proc.stderr[-2000:]

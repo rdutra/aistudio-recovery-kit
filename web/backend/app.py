@@ -111,7 +111,7 @@ def add_project(payload: ProjectInput):
     assets = directory(payload.asset_root) if payload.asset_root else None
     if not payload.name.strip():
         raise HTTPException(422, "Project name cannot be blank")
-    if assets and not (assets.is_relative_to(root) or assets.is_relative_to(OUTPUTS.resolve())):
+    if assets and (assets==OUTPUTS.resolve() or not (assets.is_relative_to(root) or assets.is_relative_to(OUTPUTS.resolve()))):
         raise HTTPException(422, "Asset directory must be inside the project or AIStudio outputs")
     with db() as conn:
         try:
@@ -211,12 +211,20 @@ def asset_root(project_id: int | None):
         return OUTPUTS.resolve()
     with db() as conn:
         row = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
-    if not row or not row["asset_root"]:
-        raise HTTPException(404, "No asset directory registered for this project")
-    # Recheck containment if a directory is replaced by a symlink after registration.
+    if not row:
+        raise HTTPException(404, "Unknown project")
+    root=Path(row["root"])
+    if root.resolve()!=root or not root.is_dir():
+        raise HTTPException(403, "Registered project root changed")
+    # Missing optional asset_root means conventional repository assets, never shared outputs.
+    if not row["asset_root"]:
+        base=root/"assets"
+        if base.is_symlink() or not base.resolve().is_relative_to(root):
+            raise HTTPException(403, "Project asset directory escaped repository")
+        return base
     base = Path(row["asset_root"]).resolve()
-    if str(base) != row["asset_root"] or not (base.is_relative_to(Path(row["root"])) or base.is_relative_to(OUTPUTS.resolve())):
-        raise HTTPException(403, "Registered asset root changed")
+    if str(base) != row["asset_root"] or base==OUTPUTS.resolve() or not (base.is_relative_to(root) or base.is_relative_to(OUTPUTS.resolve())):
+        raise HTTPException(403, "Registered asset root changed or is shared")
     return base
 
 
@@ -268,7 +276,8 @@ def scan_assets(base: Path, search: str = "", media_type: str = "", limit: int =
 @app.get("/api/assets")
 def assets(project_id: int | None = None, q: str = Query("", max_length=200),
            media_type: str = Query("", pattern="^(|image|audio|video)$"), limit: int = Query(120,ge=1,le=300)):
-    return scan_assets(asset_root(project_id), q, media_type, limit)
+    base=asset_root(project_id)
+    return {**scan_assets(base, q, media_type, limit),"root":str(base),"project_id":project_id,"directory_exists":base.is_dir()}
 
 
 @app.get("/api/assets/media")
@@ -471,7 +480,7 @@ def validation_call(fn,*args):
     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError) as exc:raise HTTPException(409,str(exc)[:500])
 
 @app.get("/api/validation/sources")
-def validation_sources():return validation_call(validation.sources,STATE)
+def validation_sources(project_id:int|None=None):return validation_call(validation.sources,STATE,project_id)
 
 @app.get("/api/validation/{source}/catalog")
 def validation_catalog(source:str):return validation_call(validation.catalog,STATE,source)

@@ -111,6 +111,22 @@ class ControlCenterTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/assets",params={"project_id":project_id,"media_type":"audio"}).json()["matched"],1)
         self.assertEqual(self.client.get("/api/assets").json()["matched"],0)
 
+    def test_implicit_assets_are_project_scoped(self):
+        a=self.project/'assets';a.mkdir();(a/'only-game.png').write_bytes(b'game')
+        (self.outputs/'other-project.png').write_bytes(b'other')
+        p=self.register().json();params={'project_id':p['id']}
+        response=self.client.get('/api/assets',params=params).json()
+        self.assertEqual(response['root'],str(a.resolve()));self.assertEqual([x['path'] for x in response['items']],['only-game.png'])
+        self.assertEqual(self.client.get('/api/assets/media',params={**params,'path':'only-game.png'}).content,b'game')
+        self.assertEqual(self.client.get('/api/assets/media',params={**params,'path':'other-project.png'}).status_code,404)
+        self.assertEqual(self.client.get('/api/assets/detail',params={**params,'path':'other-project.png'}).status_code,404)
+        self.assertEqual(self.client.get('/api/assets',params={'project_id':999}).status_code,404)
+        (a/'only-game.png').unlink();a.rmdir();result=self.client.get('/api/assets',params=params).json();self.assertEqual(result['matched'],0);self.assertFalse(result['directory_exists'])
+        a.symlink_to(self.outputs,target_is_directory=True);self.assertEqual(self.client.get('/api/assets',params=params).status_code,403)
+
+    def test_cannot_register_entire_shared_outputs_as_project_assets(self):
+        self.assertEqual(self.register(asset_root=str(self.outputs)).status_code,422)
+
     def test_status_uses_allowlisted_fields_and_offline_states(self):
         ph = {"gpu":{"busy":True},"memory":{"total_gb":24},"current":{"id":"j1","status":"running","command":"secret","progress":{"pct":20,"preview_url":"private"}}}
         with patch.object(studio,"probe",side_effect=lambda url:ph if url==studio.PHOSPHENE else None):

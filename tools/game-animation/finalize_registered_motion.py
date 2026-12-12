@@ -5,6 +5,8 @@ import numpy as np
 from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"sprite-processor"))
 from continuity import metrics,reconcile
+import temporal_trim
+import idle_recovery
 from split_cycle_family import read_asset,split_family,sequence_preview
 from sprite_processor import map_palette,indexed_gif_frame,gif_delays,sha256,contact_sheet
 
@@ -169,7 +171,7 @@ def verify(folder):
     else:raise ValueError('Unknown playback kind')
     return f
 
-def finalize(rev,spec,cycle_gate):
+def finalize(rev,spec,cycle_gate,trim_holds=False,idle_variant=None):
     rev=Path(rev).resolve();g=read(rev/'generation-manifest.json');sprite=Path(g['sprite_revision']);m,frames=read_asset(sprite)
     if any(x['status']=='FAIL' for x in read(g['qa_report'])['checks']):raise ValueError('Source technical QA failed')
     for name,h in m.get('sha256',{}).items():
@@ -177,7 +179,14 @@ def finalize(rev,spec,cycle_gate):
     pal=m['palette']['colors'];start=canonical(spec['starting_image'],pal,frames[0].shape);end=canonical(spec.get('end_image',spec['starting_image']),pal,frames[0].shape)
     mode=route(spec)
     if mode in ('gait','canonical_loop') and not np.array_equal(start,end):raise ValueError('Loop must return to same canonical pose')
-    key=hashlib.sha256(json.dumps([VERSION,mode,sha256(rev/'generation-manifest.json'),sha256(sprite/'manifest.json'),digest(start),digest(end)],sort_keys=True).encode()).hexdigest()[:16]
+    trim=None;idle=None
+    if idle_variant:
+        if spec['action']!='idle' or mode!='canonical_loop' or trim_holds or idle_variant not in ('segment','localized'):raise ValueError('Invalid idle repair strategy')
+        idle=idle_recovery.select(frames,start,end,m['animation']['fps'],localize=idle_variant=='localized')
+    if trim_holds:
+        if mode!='one_shot' or spec['loop_behavior']!='one_shot':raise ValueError('Temporal trimming is restricted to distinct-pose one-shots')
+        trim=temporal_trim.select(frames,start,end,m['animation']['fps'])
+    key=hashlib.sha256(json.dumps([VERSION,mode,sha256(rev/'generation-manifest.json'),sha256(sprite/'manifest.json'),digest(start),digest(end)]+([trim[1]] if trim else [])+([idle[2]] if idle else []),sort_keys=True).encode()).hexdigest()[:16]
     dest=rev/('playback_'+key)
     if dest.exists():verify(dest);return dest
     with tempfile.TemporaryDirectory(prefix='.playback-',dir=rev) as temp:
@@ -185,12 +194,21 @@ def finalize(rev,spec,cycle_gate):
         if mode=='gait':
             report=recover_gait(out,frames,start,end,pal,m,cycle_gate)
         else:
-            fixed,indices,correction=recover_ends(frames,start,end,pal,mode)
+            if idle:
+                cropped,indices,idle_report=idle;fixed,correction=lock_ends(cropped,start,end,pal);correction=dict(correction,strategy='idle_'+idle_variant,idle_recovery=idle_report)
+                if idle_report['localized']:
+                    # Canonical lower body must remain byte-identical after endpoint reconciliation.
+                    for frame in fixed:frame[idle_report['cut_y']:]=start[idle_report['cut_y']:]
+            elif trim:
+                indices,trim_report=trim;fixed,correction=lock_ends([frames[i] for i in indices],start,end,pal);correction=dict(correction,strategy='trimmed_endpoint_holds',temporal_trim=trim_report)
+            else:fixed,indices,correction=recover_ends(frames,start,end,pal,mode)
             out.mkdir();loop=mode=='canonical_loop';name='idle_loop' if loop else 'action'
             fs=fixed[:-1] if loop else fixed
             clip=write_clip(out/name,name,fs,indices[:len(fs)],m,loop)
             if loop:Image.fromarray(fixed[-1]).save(out/'terminal_pose.png')
             report={'kind':mode,'clips':{name:clip},'boundary_checks':{'canonical_start_exact':np.array_equal(fs[0],start),'canonical_terminal_exact':np.array_equal(fixed[-1],end)},'runtime_contract':'Repeat at virtual terminal; exit only at neutral seam.' if loop else 'Play once; return to the exact specified end pose.','loop_terminal_excluded':loop,'endpoint_correction':correction}
+        if trim:report['temporal_trim']=trim[1]
+        if idle:report['idle_recovery']=idle[2]
         report.update(finalizer_version=VERSION,source=str(sprite),fps=m['animation']['fps'],anchor=m['transform']['cell_anchor_px'],cell_size=m['animation']['cell_size'],palette_version=m['palette']['version'],source_manifest_sha256=sha256(sprite/'manifest.json'),source_generation_sha256=sha256(rev/'generation-manifest.json'),canonical_start_sha256=digest(start),canonical_end_sha256=digest(end),review_status='REVIEW_REQUIRED',production_approval=False)
         (out/'family_manifest.json').write_text(json.dumps(report,indent=2)+'\n')
         if report['kind']=='gait':sequence_preview(out)
