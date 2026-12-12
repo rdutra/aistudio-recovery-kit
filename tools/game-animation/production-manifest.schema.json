@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIStudio Production Manifest v1 (execution contract)",
+  "type": "object",
+  "required": ["schema_version", "revision", "jobs"],
+  "properties": {
+    "schema_version": {"const":"1.0"},
+    "revision":{"type":"string","minLength":1},
+    "jobs":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,120}$"},"kind":{"type":"string"},"character":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,120}$"},"depends_on":{"type":"array","items":{"type":"string"},"uniqueItems":true},"deferred":{"type":"boolean"},"spec":{"type":"string"},"from_pose":{"type":"string"},"to_pose":{"type":"string"},"generation_engine":{"enum":["ltx","h3"]}}}},
+    "retry_policy":{"type":"object"},"generation_budget":{"type":"object"},"resource_policy":{"type":"object"}
+  }
+}

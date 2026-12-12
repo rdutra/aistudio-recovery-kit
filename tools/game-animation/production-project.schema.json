@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIStudio Production Project",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "paths", "approval_policy"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "project_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,120}$"},
+    "approval_policy": {"const": "final_owner_only"},
+    "paths": {"type": "object", "additionalProperties": false, "required": ["base","production","profile","animations","reviews","template","reference_dir"], "properties": {"base":{"type":"string"},"production":{"type":"string"},"profile":{"type":"string"},"animations":{"type":"string"},"reviews":{"type":"string"},"template":{"type":"string"},"reference_dir":{"type":"string"}}},
+    "priority_order": {"type":"array","items":{"type":"string"},"uniqueItems":true},
+    "reference_views": {"type":"object","additionalProperties":{"type":"array","minItems":1,"items":{"enum":["front","back","left","right"]}}},
+    "reference_migrations": {"type":"object","additionalProperties":{"type":"object","additionalProperties":false,"required":["character","views"],"properties":{"character":{"type":"string"},"views":{"type":"array","items":{"enum":["front","back","left","right"]}},"standing_only":{"type":"boolean"},"revisioned_id":{"type":"boolean"},"replace_note":{"type":"string"},"append_note":{"type":"string"},"reference_note":{"type":"string"},"palette_note":{"type":"string"}}}},
+    "motion_suffix":{"type":"string"},
+    "registration":{"type":"object","properties":{"frame_size":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1}},"ground_anchor":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}}}}
+  }
+}

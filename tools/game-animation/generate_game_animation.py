@@ -110,6 +110,8 @@ def validate_spec(spec: dict) -> None:
             raise AnimationError("H3 keyframe mode requires end_image")
         if generation.get("h3_quality", "draft") not in ("ultra_draft", "fast_draft", "draft", "standard", "high", "best", "fast_hd"):
             raise AnimationError("generation.h3_quality is not a supported Phosphene H3 quality")
+        if generation.get("h3_orientation", "landscape") not in ("landscape", "portrait"):
+            raise AnimationError("generation.h3_orientation must be landscape or portrait")
         if generation.get("h3_length", "3s") not in ("3s", "5s", "10s", "10s_dense", "15s"):
             raise AnimationError("generation.h3_length is not a supported Phosphene H3 length")
     elif generation.get("mode", "i2v") != "i2v":
@@ -426,6 +428,31 @@ def live_capabilities(status_provider: Callable[[], dict] | None = None) -> dict
             "raw": raw}
 
 
+def h3_canvas(preset, orientation="landscape"):
+    size=(int(preset["width"]),int(preset["height"]))
+    return size[::-1] if orientation=="portrait" else size
+
+
+def shortest_h3_preset(spec, caps, base, min_quality="draft"):
+    """Select the shortest sufficient duration and smallest supported native-scale canvas."""
+    h3=caps.get("h3") or {}
+    if not (h3.get("available") and h3.get("installed") and h3.get("keyframes") and "keyframe" in h3.get("modes",[])):
+        raise AnimationError("H3 keyframe capability unavailable")
+    quality_order=("draft","standard","high")
+    floor=quality_order.index(min_quality)
+    duration=float(spec["duration_seconds"])
+    lengths={"3s":3,"5s":5,"10s":10,"15s":15}
+    for length, seconds in lengths.items():
+        if seconds<duration:continue
+        for quality in quality_order[floor:]:
+            preset=next((t for t in h3.get("tiers",[]) if t.get("available") and t.get("quality")==quality and t.get("length")==length),None)
+            if preset is None:continue
+            for orientation in ("portrait","landscape"):
+                try:prepare_keyframe_images(spec,base,h3_canvas(preset,orientation))
+                except AnimationError:continue
+                return {"h3_quality":quality,"h3_length":length,"h3_orientation":orientation}
+    raise AnimationError("No available H3 preset fits required duration and both exact canonical poses at native scale")
+
 def check_capability(caps: dict, spec: dict, prepared_size: tuple[int, int]) -> None:
     if not caps.get("available"):
         raise AnimationError("Cannot inspect live Phosphene status; refusing GPU submission: " + caps.get("error", "unknown status error"))
@@ -444,7 +471,7 @@ def check_capability(caps: dict, spec: dict, prepared_size: tuple[int, int]) -> 
             raise AnimationError(f"Live H3 status does not advertise {quality}/{length}")
         if not preset.get("available"):
             raise AnimationError(f"Live H3 preset {quality}/{length} is unavailable: {preset.get('unavailable_reason') or 'unavailable'}")
-        if tuple(prepared_size) != (preset.get("width"), preset.get("height")):
+        if tuple(prepared_size) != h3_canvas(preset, generation.get("h3_orientation", "landscape")):
             raise AnimationError(f"Prepared keyframe canvas {prepared_size} must equal the live H3 preset {preset.get('width')}x{preset.get('height')}")
         if not spec.get("end_image"):
             raise AnimationError("H3 keyframe mode requires an end_image")
@@ -486,6 +513,7 @@ def build_generation_command(spec: dict, prepared_image: Path, prepared_size: tu
                    sys.executable, str(client), "--engine", "h3", "--mode", "keyframe",
                    "--start-image", str(prepared_image), "--end-image", str(prepared_end_image),
                    "--h3-quality", generation.get("h3_quality", "draft"), "--h3-length", generation.get("h3_length", "3s"),
+                   "--h3-orientation", generation.get("h3_orientation", "landscape"),
                    "--prompt", build_prompt(spec), "--frames", str(frames), "--width", str(prepared_size[0]), "--height", str(prepared_size[1]),
                    "--output-name", spec["id"], "--job-timeout", str(generation.get("job_timeout_seconds", 3600)),
                    "--poll-interval", str(generation.get("poll_interval_seconds", 15))]
@@ -601,7 +629,7 @@ def execute(spec_path: Path, output_root: Path, *, dry_run: bool = False,
                        and p.get("length") == generation.get("h3_length", "3s")), None)
         if preset:
             prepared, end_prepared, preparation, end_preparation = prepare_keyframe_images(
-                spec, base, (int(preset["width"]), int(preset["height"])))
+                spec, base, h3_canvas(preset,generation.get("h3_orientation","landscape")))
         elif dry_run:
             prepared = Image.new("RGB", (640, 384), GREEN)
             preparation = {"source_path": spec.get("starting_image"), "prepared_size_px": list(prepared.size), "live_preset_missing": True}

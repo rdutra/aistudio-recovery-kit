@@ -66,3 +66,10 @@ class UnifiedTests(TestCase):
         (self.state/"ace-service.json").write_text(json.dumps({"pid":123,"identity":start+" python "+args}))
         with patch.object(es,"process_identity",return_value=start+" Frameworks/Python "+args):self.assertEqual(es.owned(self.store),123)
         with patch.object(es,"process_identity",return_value="Fri Dec 11 14:36:54 2026  Frameworks/Python "+args):self.assertIsNone(es.owned(self.store))
+
+    def test_two_project_sources_same_job_id_are_isolated(self):
+        other=self.state/'adapters'/'second.py'
+        other.write_text('print('+repr(json.dumps(self.doc))+')')
+        cfg=self.state/'external-queues.json';entries=json.loads(cfg.read_text());entries[0]['project_name']='Space';entries.append({'id':'second','name':'Forest','project_name':'Forest','adapter':'second.py','unified':True});cfg.write_text(json.dumps(entries))
+        pd.sync(self.store);jobs=self.store.listing()['jobs'];self.assertEqual(len(jobs),4);self.assertEqual(len({j['id'] for j in jobs}),4);self.assertEqual({j['project_name'] for j in jobs},{'Space','Forest'})
+        a=next(j for j in jobs if j['project_name']=='Space' and j['title']=='pose');self.store.cancel(a['id']);pd.sync(self.store);self.assertEqual(sum(j['status']=='queued' and j['project_name']=='Forest' for j in self.store.listing()['jobs']),2)

@@ -45,12 +45,16 @@ class PhospheneClient:
             if not preset.get('available'): raise ClientError(f"Live H3 preset {preset.get('key')} is unavailable: {preset.get('unavailable_reason') or 'not available'}")
             # H3 cell geometry/frame count are set by its live preset; caller values
             # are checked to catch stale plans, then the server receives both fields.
+            orientation=getattr(args,'h3_orientation','landscape')
+            if orientation not in ('landscape','portrait'):raise ClientError('Invalid H3 orientation')
+            preset=dict(preset)
+            if orientation=='portrait':preset['width'],preset['height']=preset['height'],preset['width']
             for key in ('width','height','frames'):
                 if int(getattr(args,key))!=int(preset[key]):
                     raise ClientError(f"Requested H3 {key}={getattr(args,key)} disagrees with live {preset.get('key')} preset ({preset[key]}).")
             payload={'mode':'keyframe','engine':'h3','prompt':args.prompt,
                      'width':str(preset['width']),'height':str(preset['height']),'frames':str(preset['frames']),
-                     'frame_rate':'24','h3_quality':quality,'h3_length':length,
+                     'frame_rate':'24','h3_quality':quality,'h3_length':length,'h3_orientation':orientation,'h3_upscale':'off',
                      'seed':str(args.seed if args.seed is not None else -1),'enhance':'false',
                      'start_image':str(Path(args.start_image).expanduser().resolve()),
                      'end_image':str(Path(args.end_image).expanduser().resolve()),'label':args.output_name}
@@ -198,7 +202,7 @@ def generate(args,client=None,output_dir=OUTPUT_DIR,ffprobe='ffprobe'):
         for sig,h in old.items(): signal.signal(sig,h)
 
 def parser():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--engine',choices=['ltx','h3'],default='ltx'); p.add_argument('--mode',choices=['t2v','i2v','keyframe'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--h3-quality',choices=['ultra_draft','fast_draft','draft','standard','high','best','fast_hd'],default='draft'); p.add_argument('--h3-length',choices=['3s','5s','10s','10s_dense','15s'],default='3s'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--start-image'); p.add_argument('--end-image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--video-only',action='store_true',help='Export video packets only; provider may still synthesize audio internally'); p.add_argument('--dry-run',action='store_true'); return p
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--engine',choices=['ltx','h3'],default='ltx'); p.add_argument('--mode',choices=['t2v','i2v','keyframe'],default='t2v'); p.add_argument('--prompt',required=True); p.add_argument('--duration',type=float,help='Seconds; converted to nearest supported 8n+1 frame count'); p.add_argument('--frames',type=int); p.add_argument('--width',type=int,default=512); p.add_argument('--height',type=int,default=320); p.add_argument('--quality',choices=['quick','balanced','standard','high'],default='balanced'); p.add_argument('--h3-quality',choices=['ultra_draft','fast_draft','draft','standard','high','best','fast_hd'],default='draft'); p.add_argument('--h3-orientation',choices=['landscape','portrait'],default='landscape'); p.add_argument('--h3-length',choices=['3s','5s','10s','10s_dense','15s'],default='3s'); p.add_argument('--seed',type=int); p.add_argument('--image'); p.add_argument('--start-image'); p.add_argument('--end-image'); p.add_argument('--output-name',required=True); p.add_argument('--job-timeout',type=float,default=3600); p.add_argument('--poll-interval',type=float,default=15); p.add_argument('--video-only',action='store_true',help='Export video packets only; provider may still synthesize audio internally'); p.add_argument('--dry-run',action='store_true'); return p
 
 def main(argv=None):
     args=parser().parse_args(argv)
@@ -209,6 +213,7 @@ def main(argv=None):
             tier=next((t for t in h3.get('tiers',[]) if t.get('quality')==args.h3_quality and t.get('length')==args.h3_length and t.get('available')),None)
             if tier:
                 args.width,args.height,args.frames=int(tier['width']),int(tier['height']),int(tier['frames'])
+                if args.h3_orientation=='portrait':args.width,args.height=args.height,args.width
             elif not args.dry_run:
                 raise ClientError(f"Live H3 preset {args.h3_quality}/{args.h3_length} is unavailable.")
         except ClientError:

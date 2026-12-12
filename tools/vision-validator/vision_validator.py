@@ -215,17 +215,19 @@ def build_inputs(spec: dict, entries: list[dict], output_dir: Path) -> tuple[lis
         # A small set of separately attached frames makes timestamps individually inspectable;
         # the sheet preserves the complete ordered sequence if CLI image count is limited.
         limit = int(spec.get("video_sampling", {}).get("individual_frame_attachments", 4))
-        chosen = sorted(set([0, len(sampled_frames) // 2, len(sampled_frames) - 1]))
-        chosen = chosen[:max(1, limit)]
+        n=max(1,min(limit,len(sampled_frames)))
+        chosen=sorted({round(i*(len(sampled_frames)-1)/max(1,n-1)) for i in range(n)})
         ordered.extend({"path": str(sampled_frames[i]["path"]), "role": "timestamped_frame", "label": f"t={sampled_frames[i]['timestamp_seconds']:.3f}s"} for i in chosen)
     if not assets and not videos:
         raise ValidationError("at least one asset is required")
+    if any(e.get("role")=="ordered_sprite_frames" for e in entries):
+        limitations.append("All exported frames are provided in order with measured frame differences; the model did not inspect continuous playback.")
     return ordered, sampled_frames, limitations
 
 
 def requested_prompt(spec: dict, checks: list[str], inputs: list[dict], corrective: bool, retry_limit: int, correction_attempt: int = 0) -> str:
     requirements = json.dumps(spec.get("specification", {}), ensure_ascii=False, sort_keys=True)
-    frame_note = "For videos, inspect only the supplied ordered timestamp samples and contact sheet. Never claim continuous playback inspection. Use timestamps in evidence." if any(i["role"] in {"ordered_video_contact_sheet", "timestamped_frame"} for i in inputs) else ""
+    frame_note = "For videos, inspect only the supplied ordered timestamp samples and contact sheet. Never claim continuous playback inspection. Use timestamps in evidence." if any(i["role"] in {"ordered_video_contact_sheet", "timestamped_frame", "ordered_sprite_frames"} for i in inputs) else ""
     labels = json.dumps([{"attachment":i+1,"role":v.get("role"),"label":v.get("label")} for i,v in enumerate(inputs)],ensure_ascii=False)
     return f'''You are performing semantic visual quality review of game art. This supplements deterministic technical QC and never replaces it. Evaluate only the provided images and written requirements. Be conservative: uncertain identity, anatomy, motion, or style is REVIEW_REQUIRED. Do not infer correctness from one matching image. Do not claim that you inspected continuous video playback. {frame_note}
 
@@ -240,7 +242,7 @@ Written specification: {requirements}
 Checks to return individually: {json.dumps(checks)}
 Legacy check names containing pixel_art mean fidelity to the explicitly requested art direction. Do NOT prefer pixel art when the specification calls for flat illustration. For stills, secondary motion and phase compatibility are limited to visible evidence; unresolved playback stays REVIEW_REQUIRED.
 
-Return strict JSON matching the required output schema. Every check must include name, status (PASS/WARN/FAIL/REVIEW_REQUIRED), evidence (specific visible observations, with frame timestamps when applicable), confidence 0..1, detected_issues, severity (INFO/LOW/MEDIUM/HIGH/BLOCKER), recommended_action, corrective_generation_instructions. Do not treat model confidence as a guarantee. Any uncertainty is REVIEW_REQUIRED. Do not infer adult age or anatomy from simplified, featureless test art. Similar first and last stills alone do not establish a valid loop. Use REVIEW_REQUIRED for loop playback unless actual continuous playback was examined. Summary must clearly say sampled stills are not playback. corrective_prompt must be a concise generation instruction only when asked; otherwise null. Set provider and asset_id to the supplied values if those fields are available; do not invent measurements.
+Return strict JSON matching the required output schema. Every check must include name, status (PASS/WARN/FAIL/REVIEW_REQUIRED), evidence (specific visible observations, with frame timestamps when applicable), confidence 0..1, detected_issues, severity (INFO/LOW/MEDIUM/HIGH/BLOCKER), recommended_action, corrective_generation_instructions. Do not treat model confidence as a guarantee. Any uncertainty is REVIEW_REQUIRED. Do not infer adult age or anatomy from simplified, featureless test art. Similar first and last stills alone do not establish a valid loop. Use REVIEW_REQUIRED for loop playback unless actual continuous playback was examined. Summary must clearly say sampled stills are not playback. When corrective_prompt is requested, consolidate the actual FAIL checks into a single actionable generation instruction of at most 100 words, prioritizing incorrect movement, orientation, anatomy and endpoint continuity. Preserve the original intended action, character, camera, props and reference poses. Describe desired visual behavior, not timestamped observations; do not repeat unchanged constraints or add generic warnings. If there are no FAIL checks, target only actionable uncertainty, not inherent limits of sampled video. Otherwise corrective_prompt is null. Set provider and asset_id to the supplied values if those fields are available; do not invent measurements.
 
 Corrective prompt requested: {str(corrective and correction_attempt < retry_limit).lower()}. Correction round {correction_attempt} of {retry_limit}. Do not create or modify any image.'''
 

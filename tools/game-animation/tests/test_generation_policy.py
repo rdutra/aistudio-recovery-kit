@@ -12,7 +12,8 @@ class ResourcePolicyTests(unittest.TestCase):
   self.assertEqual(p['extra_generations_per_asset'],2)
   self.assertFalse(exhausted(999,1000));self.assertTrue(exhausted(1000,1000))
   self.assertEqual(resolve_policy({'generation_budget':{'max_new_h3':1000}})['max_new_h3'],1000)
-  with self.assertRaises(ValueError):resolve_policy({'retry_policy':{'automatic_corrections_per_asset':3}})
+  self.assertEqual(resolve_policy({'retry_policy':{'automatic_corrections_per_asset':5}})['extra_generations_per_asset'],5)
+  with self.assertRaises(ValueError):resolve_policy({'retry_policy':{'automatic_corrections_per_asset':21}})
  def test_resource_gates(self):
   p=resolve_policy({});free=lambda _:SimpleNamespace(free=31*1024**3)
   ok=lambda:{'memory':{'pressure_pct':57,'pressure_level':1}}
@@ -21,3 +22,11 @@ class ResourcePolicyTests(unittest.TestCase):
    check_resources('.',p,fetch=lambda:self.fail('Should check disk first'),disk_usage=lambda _:SimpleNamespace(free=29*1024**3))
   for memory in ({'pressure_pct':90},{'pressure_pct':50,'pressure_level':4},{}):
    with self.assertRaises(ResourceHold):check_resources('.',p,fetch=lambda:{'memory':memory},disk_usage=free)
+
+ def test_pose_memory_wait_preserves_provider_eviction(self):
+  from generation_policy import pose_memory_preflight,ResourceWait
+  s={'memory':{'total_gb':24,'used_gb':13.5},'helper':{'alive':False}}
+  with self.assertRaises(ResourceWait):pose_memory_preflight(s,70)
+  pose_memory_preflight(s,80)
+  pose_memory_preflight({**s,'helper':{'alive':True}},70)
+  pose_memory_preflight(s,None)

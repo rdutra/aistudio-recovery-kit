@@ -111,3 +111,16 @@ class ClientTests(unittest.TestCase):
             self.assertEqual(existing.read_bytes(),b'keep')
 
 if __name__=='__main__': unittest.main()
+
+
+class H3PortraitTests(unittest.TestCase):
+    def test_submit_native_portrait_keyframes(self):
+        with tempfile.TemporaryDirectory() as d:
+            start=Path(d)/'start.png';end=Path(d)/'end.png';start.touch();end.touch()
+            c=pc.PhospheneClient();c.status=lambda:{'current':None,'queue':[],'gpu':{'busy':False},'h3':{'available':True,'installed':True,'keyframes':True,'modes':['keyframe'],'tiers':[{'key':'draft_3s','quality':'draft','length':'3s','width':640,'height':384,'frames':73,'available':True}]}}
+            calls=[];c.json=lambda path,data:(calls.append(data) or {'ok':True,'id':'j-test'})
+            a=args(engine='h3',mode='keyframe',h3_quality='draft',h3_length='3s',h3_orientation='portrait',width=384,height=640,frames=73,start_image=str(start),end_image=str(end))
+            self.assertEqual(c.submit(a),'j-test');self.assertEqual(calls[0]['h3_orientation'],'portrait');self.assertEqual(calls[0]['h3_upscale'],'off');self.assertEqual((calls[0]['width'],calls[0]['height']),('384','640'))
+            self.assertEqual(calls[0]['start_image'],str(start.resolve()));self.assertEqual(calls[0]['end_image'],str(end.resolve()))
+            a.width=640;a.height=384
+            with self.assertRaises(pc.ClientError):c.submit(a)

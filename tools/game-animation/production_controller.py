@@ -1,0 +1,299 @@
+"""Portable animation production lifecycle. Local projects implement their review and asset hooks."""
+from pathlib import Path
+import copy,datetime,hashlib,json,os,subprocess,sys
+from PIL import Image
+ROOT=Path(__file__).resolve().parents[2]
+sys.path[:0]=[str(ROOT/'tools/vision-validator'),str(ROOT/'tools/sprite-processor'),str(ROOT/'web/backend')]
+import vision_validator as vv
+from project_context import load_profile
+from review_animation_revision import build_request
+import generate_game_animation as ga
+import recover_animation as recovery
+import recover_server_render as server_recovery
+import finalize_registered_motion as motion_finalizer
+import temporal_evidence,terra_retry
+import production_queue_controls as studio_control
+from generation_policy import resolve_policy,exhausted,check_resources,ResourceHold,ResourceWait
+from production_project import ProjectConfig,migrate_reference,StrategyRegistry
+
+def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+def read(p):return json.loads(Path(p).read_text())
+
+def write(p,d):
+ p=Path(p);p.parent.mkdir(parents=True,exist_ok=True);tmp=p.with_suffix(p.suffix+'.tmp');tmp.write_text(json.dumps(d,indent=2)+'\n');os.replace(tmp,p)
+
+def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+def failures(report):return [x for x in report.get('checks',[]) if x['status']=='FAIL']
+
+def corrections(report):
+ return list(dict.fromkeys(x['corrective_generation_instructions'].strip() for x in failures(report) if x.get('corrective_generation_instructions','').strip()))
+
+def gate_motion(report):
+ checks={x['name']:x for x in report.get('checks',[])}
+ return not failures(report) and all(checks.get(n,{}).get('status')=='PASS' for n in ('character_identity','view_direction','intended_action_and_motion','missing_or_deformed_limbs','character_and_prop_continuity','illustrated_style_fidelity'))
+
+def retry_spec(spec,report,revision):
+ result=copy.deepcopy(spec);result['revision']=revision
+ # Feedback is data, never executable. Do not change canonical inputs, palette, camera or quality.
+ advice=' '.join(corrections(report))[:1800]
+ result['motion_notes']+='\nTerra identified concrete visual defects. Correction: '+advice
+ result['generation']['seed']=int(result['generation'].get('seed',62100))+1000
+ return result
+
+def select_engine(spec,job):
+ """Apply the queue's explicit engine to a new attempt, never to an existing export."""
+ s=copy.deepcopy(spec)
+ engine=job.get('generation_engine',s['generation'].get('engine','h3'))
+ if engine not in ('ltx','h3'):raise ValueError('Unsupported queue generation_engine: '+str(engine))
+ g=s['generation'];g['engine']=engine
+ if engine=='ltx':
+  if s.get('end_image') and Path(s['starting_image']).resolve()!=Path(s['end_image']).resolve():
+   raise ValueError('LTX single-image mode cannot guarantee distinct canonical endpoints; use H3')
+  g['mode']='i2v';g['quality']=job.get('ltx_quality','balanced')
+  g.pop('h3_quality',None);g.pop('h3_length',None);g.pop('h3_orientation',None)
+  # Canonical sprite cells stay at native resolution. Pad only to a 32px multiple.
+  with Image.open(s['starting_image']) as im:w,h=im.size
+  s['preparation']={'upscale_factor':1,'padding_px':{'left':0,'top':0,'right':(-w)%32,'bottom':(-h)%32}}
+ else:
+  g['mode']='keyframe';g.setdefault('h3_quality','high');g.setdefault('h3_length','3s');g['job_timeout_seconds']=max(7200,g.get('job_timeout_seconds',3600))
+  g.pop('quality',None)
+ return s
+
+def plausible_cycle(c,n):
+ return 1<=c['start']<c['end_exclusive']<n-1 and c['score']<=.5 and .5<=c['seam_ratio']<=1.8
+
+
+class ProductionController:
+ def __init__(self,project,wait=()):
+  self.project=project;self.b=project.path('base');self.d=project.path('production');self.profile=project.path('profile');self.profile_data,_=load_profile(self.profile)
+  self.out=project.path('animations');self.reviews=project.path('reviews');self.run=self.d/'unattended-v001';self.run.mkdir(parents=True,exist_ok=True)
+  self.statepath=self.run/'status.json';self.state=read(self.statepath) if self.statepath.exists() else {'started':now(),'jobs':{},'h3_attempts':0,'pose_attempts':0,'production_approval':False}
+  self.wait=wait;self.palette=read(self.profile.parent/self.profile_data['palette']['path'])['colors'];self.P=sys.executable;self.manifest=project.manifest();self.state['policy']=resolve_policy(self.manifest)
+ def update(self,j,**kw):
+  self.state['jobs'].setdefault(j,{}).update(kw,updated=now());self.state['updated']=now();write(self.statepath,self.state);print(now(),j,kw,flush=True)
+ def process_owner_reviews(self,*args,**kwargs):
+  raise NotImplementedError('Owner review adapter must be supplied')
+ def reference_path(self,char,view):
+  root=Path(self.manifest.get('character_reference_dirs',{}).get(char,str(self.project.path('reference_dir'))));return root/f'{char}_{view}.png'
+ def queue_spec(self,s,j):
+  job=next(x for x in self.manifest['jobs'] if x['id']==j)
+  rule=self.project.data.get('reference_migrations',{}).get(j)
+  s=migrate_reference(s,job,rule,self.manifest,self.endpoint,self.reference_path) if rule else s
+  return self.select_for_job(s,job)
+ def select_for_job(self,s,job):
+  j=job['id']
+  if self.manifest.get("retry_policy",{}).get("autonomous_terra"):
+   job={**job,"generation_engine":getattr(self,"_retry_engine",None) or terra_retry.engine(s)}
+  selected=select_engine(s,job)
+  if self.manifest.get('retry_policy',{}).get('autonomous_terra') and selected['generation']['engine']=='h3':
+   # Draft first, then Standard only if a previous Draft attempt failed semantic QA.
+   state=getattr(self,'state',{}).get('jobs',{}).get(j,{})
+   prior=Path(state.get('spec') or '')
+   previous=read(prior).get('generation',{}) if prior.is_file() else {}
+   floor='standard' if previous.get('engine')=='h3' and previous.get('h3_quality')=='draft' and state.get('status') in ('SEMANTIC_FAIL','REVIEW_REQUIRED','CORRECTIVE_RETRY') else 'draft'
+   selected['generation'].update(ga.shortest_h3_preset(selected,ga.live_capabilities(),ROOT,min_quality=floor))
+  return selected
+
+ def stop_requested(self):
+  return getattr(self,'_studio_stop',self.run/'STOP').exists()
+
+ def resource_preflight(self):
+  try:check_resources(ROOT,self.state['policy'])
+  except ResourceHold as exc:
+   getattr(self,'_studio_stop',self.run/'STOP').write_text('Resource hold: '+str(exc)+'\n')
+   self.update('_controller',status='RESOURCE_HOLD',reason=str(exc),production_approval=False)
+   raise
+
+ def command(self,cmd,log,timeout):
+  log.parent.mkdir(parents=True,exist_ok=True)
+  with log.open('w') as f:return subprocess.run([str(x) for x in cmd],cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=timeout).returncode
+
+ def semantic(self,rev,name,pose=False,enhanced=False,family=None):
+  # Keep immutable baseline QA hashes for other characters. New characters may pin an independent profile.
+  character=read(rev/"source/animation-spec.json")["character"] if not pose and (rev/"source/animation-spec.json").is_file() else name.split("_",1)[0]
+  profile=Path(self.manifest.get("character_profiles",{}).get(character,str(self.profile)))
+  load_profile(profile)
+  # Adopt already completed reports for exact matching immutable revision. Never use failed transport as artistic failure.
+  for p in ([] if enhanced else sorted(self.reviews.glob(name+'*/terra/visual-validation-report.json'),reverse=True)):
+   r=read(p)
+   # Verify candidate identity using actual attachment hashes, not filename alone.
+   req=read(p.parent.parent/'request.json')
+   candidate=rev/'candidate.png' if pose else rev/'contact_sheet.png'
+   if not pose and (rev/'generation-manifest.json').exists():candidate=Path(read(rev/'generation-manifest.json')['sprite_revision'])/'contact_sheet.png'
+   if candidate and candidate.is_file() and any(x.get('path')==str(candidate.resolve()) and x.get('sha256')==sha(candidate) for x in r['inputs']['files']) and req['specification'].get('art_context',{}).get('profile_sha256')==sha(profile):
+    return r,str(p)
+  dest=self.reviews/(name+'_auto_'+datetime.datetime.now().strftime('%Y%m%d%H%M%S%f'));dest.mkdir(parents=True)
+  req=build_request(profile,rev,dest,pose)
+  if enhanced:req=temporal_evidence.augment(req,rev,dest/'temporal',family)
+  path=dest/'request.json';write(path,req)
+  try:r=vv.run(path,dest/'terra',provider_name='codex_cli',model='gpt-6.1-terra',timeout=240,corrective=True,retry_limit=1)
+  except Exception as exc:
+   write(dest/'review-blocked.json',{'status':'REVIEW_REQUIRED','reason':str(exc)});raise
+  return r,str(dest/'terra/visual-validation-report.json')
+
+ def nextrev(self,s):
+  p=self.out/s['character']/s['id'];return 'r%03d'%(max([0]+[int(x.name[1:]) for x in p.glob('r[0-9]*') if x.name[1:].isdigit()])+1)
+
+ def is_deferred(self,j):
+  return any(x['id']==j and x.get('deferred',False) for x in self.manifest['jobs']) or (hasattr(self,'d') and studio_control.held(self.d,j))
+
+ def generate(self,s,j):
+  if self.is_deferred(j):raise RuntimeError('Deferred asset; explicit reactivation required')
+  if self.stop_requested():raise RuntimeError('Stop requested; no new generation')
+  s=self.queue_spec(s,j);engine=s['generation']['engine'];counter=engine+'_attempts'
+  if exhausted(self.state.get(counter,0),self.state['policy']['max_new_'+engine]):raise RuntimeError(engine.upper()+' optional budget exhausted')
+  self.resource_preflight()
+  ga.validate_spec(s)
+  s['revision']=self.nextrev(s);p=self.run/'specs'/f'{j}_{s["revision"]}.json';write(p,s)
+  self.state[counter]=self.state.get(counter,0)+1;self.update(j,status='RENDERING',spec=str(p),revision=s['revision'],generation_engine=engine,family=None,owner_visual_approval=False,recovered_from=None,report=None)
+  dest=self.out/s['character']/s['id']/s['revision']
+  rc=self.command([self.P,ROOT/'tools/game-animation/generate_game_animation.py',p,'--output-root',self.out],self.run/'logs'/f'{j}_{s["revision"]}.log',int(s['generation'].get('job_timeout_seconds',3600))+3900)
+  if rc>1 or not (dest/'generation-manifest.json').is_file():
+   if (dest/'source/sprite-config.json').is_file() and (dest/'source/phosphene-client-metadata.json').is_file():
+    return self.recover_render(j,dest)
+   if (dest/'source/generation-failure.json').is_file():
+    try:server_recovery.stage(dest)
+    except Exception as exc:raise RuntimeError('Server recovery unavailable: '+str(exc)+'; inspect log; no blind retry') from exc
+    return self.recover_render(j,dest)
+   raise RuntimeError('Generation infrastructure failure; inspect log; no blind retry')
+  return dest
+
+ def recover_render(self,j,original):
+  """One automatic CPU recovery per immutable source; never spend another render."""
+  original=Path(original).resolve()
+  attempts=self.state.setdefault('automatic_recovery_attempts',{})
+  key=str(original)
+  prior=attempts.get(key)
+  if prior:
+   # A completed export may be adopted after a crash between export and status write.
+   for manifest in sorted(original.parent.glob('r*/generation-manifest.json'),reverse=True):
+    g=read(manifest)
+    if g.get('recovered_from')==key:
+     self.update(j,revision=str(manifest.parent),recovered_from=key,report=None)
+     return manifest.parent
+   raise RuntimeError(f'Automatic recovery already attempted for {original}; manual inspection required')
+  recovery.plan(original)
+  attempts[key]={'job':j,'status':'STARTED','started':now()}
+  self.update(j,status='RECOVERING',revision=str(original),recovered_from=key,report=None)
+  try:
+   result=recovery.recover(original)
+   target=Path(result['revision'])
+   attempts[key].update(status='COMPLETE',target=str(target),qa_status=result['qa_status'],finished=now())
+   self.update(j,revision=str(target),recovered_from=key,report=None)
+   # Owner-directed retries are bound to the actual recovered immutable revision.
+   for record in self.state.get('owner_retry_records',{}).values():
+    if record.get('target') and Path(record['target']).resolve()==original:record['target']=str(target)
+   write(self.statepath,self.state)
+   return target
+  except Exception as exc:
+   attempts[key].update(status='FAILED',error=str(exc),finished=now())
+   self.update(j,status='BLOCKED',reason=f'Automatic CPU recovery failed: {exc}; no GPU retry')
+   raise RuntimeError(f'Automatic CPU recovery failed: {exc}; no GPU retry') from exc
+
+ def finalize_motion(self,j,s,rev,r,rp,owner_approved=False):
+  g=read(rev/'generation-manifest.json'); sprite=Path(g['sprite_revision']);q=read(g['qa_report']); m=read(sprite/'manifest.json')
+  tech_fail=[x['name'] for x in q['checks'] if x['status']=='FAIL']
+  if tech_fail:self.update(j,status='TECHNICAL_FAIL',revision=str(rev),issues=tech_fail,report=rp);return
+  if failures(r) and not owner_approved:self.update(j,status='SEMANTIC_FAIL',revision=str(rev),report=rp);return
+  if not owner_approved and not gate_motion(r):self.update(j,status='REVIEW_REQUIRED',revision=str(rev),report=rp,reason='Unresolved semantic evidence; do not automatically approve');return
+  # A single deterministic derivative; a new playback review is revision-bound.
+  try:
+   candidate=motion_finalizer.finalize(rev,s,plausible_cycle)
+  except (ValueError,OSError,KeyError) as exc:
+   self.update(j,status='OWNER_APPROVED_NEEDS_LOOP' if owner_approved and s['loop_behavior']=='loop' else 'LOOP_REVIEW_REQUIRED' if s['loop_behavior']=='loop' else 'CANDIDATE_REVIEW_REQUIRED',revision=str(rev),report=rp,reason='Post-processing requires review: '+str(exc),finalizer_attempt=motion_finalizer.VERSION,finalizer_source=str(rev));return
+  partial=read(candidate/'family_manifest.json').get('kind')=='gait_partial'
+  if partial and self.manifest.get('retry_policy',{}).get('autonomous_terra') and not owner_approved:
+   self.update(j,status='LOOP_REVIEW_REQUIRED',revision=str(rev),report=rp,family=str(candidate),reason='Incomplete gait: generate a complete start, cycle and stop with exact canonical return');return
+  self.update(j,status='FAMILY_CANDIDATE',revision=str(rev),report=rp,family=str(candidate),reason='Start and gait cycle recovered; stop transition missing, not integration-ready' if partial else 'Deterministic playback candidate; exact canonical boundaries; new playback approval required',finalizer_attempt=motion_finalizer.VERSION,finalizer_source=str(rev),source_visual_approval=owner_approved,owner_visual_approval=False)
+
+ def animation(self,j,s):
+  old=self.state['jobs'].get(j,{})
+  # A recovered candidate enters the ordinary semantic gate on the next
+  # explicit controller resume, without entering the GPU correction branch.
+  if old.get('recovered_from') and not old.get('report') and not old.get('owner_visual_approval') and old.get('status') in ('REVIEW_REQUIRED','BLOCKED','RECOVERING','TERRA_REVIEW'):
+   rev=Path(old['revision'])
+   if (rev/'generation-manifest.json').is_file():
+    original=read(rev/'source/animation-spec.json')
+    self.update(j,status='TERRA_REVIEW',revision=str(rev))
+    r,rp=self.semantic(rev,f'{original["character"]}_{original["id"]}_{rev.name}')
+    self.finalize_motion(j,original,rev,r,rp)
+    return
+  if old.get('status') in {'FAMILY_CANDIDATE','CANDIDATE_REVIEW_REQUIRED','REVIEW_REQUIRED','SEMANTIC_FAIL','TECHNICAL_FAIL','LOOP_REVIEW_REQUIRED','OWNER_APPROVED_NEEDS_LOOP','OWNER_APPROVED_FAMILY','OWNER_APPROVED_GAIT_PARTIAL','OWNER_REJECTED_HOLD'}:return
+  p=self.out/s['character']/s['id'];existing=sorted(x for x in p.glob('r[0-9]*') if (x/'generation-manifest.json').is_file())
+  # Only resume the exact revision recorded by this job, not a stale render
+  # from an older character design or an unrelated correction.
+  recorded_spec=Path(old.get('spec',''))
+  interrupted=None
+  if recorded_spec.is_file() and old.get('status') in ('BLOCKED','RENDERING','RECOVERING'):
+   saved=read(recorded_spec)
+   if saved['character']==s['character'] and saved['id']==s['id']:
+    candidate=p/saved['revision']
+    if not (candidate/'generation-manifest.json').is_file():
+     if (candidate/'source/sprite-config.json').is_file() and (candidate/'source/phosphene-client-metadata.json').is_file():
+      interrupted=candidate
+     elif (candidate/'source/phosphene-job-receipt.json').is_file() or (candidate/'source/generation-failure.json').is_file():
+      try:server_recovery.stage(candidate)
+      except Exception as exc:raise RuntimeError('Prior server render needs explicit inspection: '+str(exc)+'; no blind retry') from exc
+      interrupted=candidate
+  if interrupted:
+   rev=self.recover_render(j,interrupted)
+   s=read(rev/'source/animation-spec.json')
+  elif existing:
+   rev=existing[-1]
+  else:
+   rev=self.generate(s,j)
+  self.update(j,status='TERRA_REVIEW',revision=str(rev))
+  r,rp=self.semantic(rev,f'{s["character"]}_{s["id"]}_{rev.name}')
+  # Count existing immutable revisions conservatively, including interrupted attempts.
+  while (not getattr(self,"_studio_single",False) and not read(rev/'generation-manifest.json').get('recovery_only') and failures(r) and corrections(r)
+         and rev.name in ('r001','r002') and len(list(p.glob('r[0-9]*')))<1+self.state['policy']['extra_generations_per_asset']
+         and not any(x.get('job')==j for x in self.state.get('owner_retry_records',{}).values())):
+   self.update(j,status='CORRECTIVE_RETRY',report=rp,feedback=corrections(r))
+   s=retry_spec(s,r,self.nextrev(s));rev=self.generate(s,j);self.update(j,status='TERRA_REVIEW',revision=str(rev));r,rp=self.semantic(rev,f'{s["character"]}_{s["id"]}_{rev.name}')
+  self.finalize_motion(j,s,rev,r,rp)
+
+ def safe(self,j,fn):
+  if self.is_deferred(j):return
+  if not getattr(self,'_studio_single',False):self.process_owner_reviews()
+  if self.stop_requested():return
+  try:fn()
+  except ResourceHold as exc:self.update(j,status='PAUSED_PENDING',reason=str(exc))
+  except ResourceWait as exc:
+   self.update(j,status='RESOURCE_WAIT',reason=str(exc),resource_retry_at=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(minutes=5)).isoformat())
+  except Exception as exc:
+   self.update(j,status='PAUSED_PENDING' if self.stop_requested() and str(exc).startswith('Stop requested') else 'BLOCKED',reason=str(exc))
+
+
+ def retry_animation(self,j,v,plan,report,note=""):
+  """One CPU evidence/repair or render attempt; caller owns the durable retry record and worker lease."""
+  spec=read(v["spec"])
+  if plan.get("evidence"):
+   rev=Path(v["revision"]);spec=read(rev/"source/animation-spec.json")
+   self.update(j,status="TERRA_REVIEW",reason="CPU evidence and deterministic repair before regeneration")
+   family=None
+   try:
+    candidate=motion_finalizer.finalize(rev,spec,plausible_cycle)
+    if motion_finalizer.verify(candidate)['kind']!='gait_partial':family=candidate
+   except (ValueError,OSError,KeyError) as exc:
+    self.update(j,evidence_repair_result=str(exc)[:1000])
+   if plan['evidence']['explicit_endpoint_failure'] and family is None:
+    self.update(j,status='SEMANTIC_FAIL',reason='Deterministic repair rejected incompatible endpoint; regenerate next',report=v.get('report'));return
+   r,rp=self.semantic(rev,f'{spec["character"]}_{spec["id"]}_{rev.name}_evidence',enhanced=True,family=family)
+   self.finalize_motion(j,spec,rev,r,rp);return
+  if plan["review_only"]:
+   rev=Path(v["revision"]);self.update(j,status="TERRA_REVIEW")
+  else:
+   if v.get("reason"):
+    report.setdefault("checks",[]).append({"name":"Prior attempt outcome","status":"FAIL","evidence":[str(v["reason"])[:600]]})
+   if v.get("issues"):
+    report.setdefault("checks",[]).append({"name":"Technical QC","status":"FAIL","evidence":v["issues"]})
+   spec=terra_retry.corrected(spec,report,note,plan["count"])
+   self._retry_engine=plan["engine"]
+   self.update(j,status="CORRECTIVE_RETRY",feedback=terra_retry.feedback(report),reason="Automatic Tera correction")
+   rev=self.generate(spec,j)
+   spec=read(rev/"source/animation-spec.json")
+   self.update(j,status="TERRA_REVIEW",revision=str(rev))
+  r,rp=self.semantic(rev,f'{spec["character"]}_{spec["id"]}_{rev.name}')
+  self.finalize_motion(j,spec,rev,r,rp)

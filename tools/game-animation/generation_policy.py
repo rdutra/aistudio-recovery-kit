@@ -12,7 +12,7 @@ def resolve_policy(manifest):
     retry=manifest.get("retry_policy",{})
     auto=retry.get("automatic_corrections_per_asset",2)
     owner=retry.get("owner_directed_corrections_per_asset",None)
-    if type(auto) is not int or not 0<=auto<=2:raise ValueError("Automatic correction limit must be 0–2")
+    if type(auto) is not int or not 0<=auto<=20:raise ValueError("Automatic correction limit must be 0–20")
     if owner is not None and (type(owner) is not int or owner<1):raise ValueError("Invalid owner correction limit")
     resources=manifest.get("resource_policy",{})
     disk=resources.get("min_free_disk_gib",30)
@@ -41,3 +41,18 @@ def check_resources(path,policy,fetch=None,disk_usage=None):
         raise ResourceHold("Memory telemetry unavailable; inspect Phosphene before resuming") from exc
     if pct>=policy["max_memory_usage_pct"] or (type(level) is int and level>=4):
         raise ResourceHold("High unified memory usage or critical memory pressure; free memory before resuming")
+
+
+class ResourceWait(RuntimeError):
+    """A single job must wait; do not pause unrelated production."""
+
+def pose_memory_preflight(status, available_percent, required_gib=18):
+    mem=status.get('memory') or {}
+    total=mem.get('total_gb'); used=mem.get('used_gb')
+    if not isinstance(total,(int,float)) or not isinstance(used,(int,float)):
+        return # provider preflight is authoritative
+    if not isinstance(available_percent,(int,float)) or not 0<=available_percent<=100:
+        return
+    free=max(total-used,total*available_percent/100)
+    if free<required_gib and not (status.get('helper') or {}).get('alive'):
+        raise ResourceWait(f'FLUX needs {required_gib:g} GiB available; macOS reports {free:.1f} GiB. Waiting for memory without interrupting other applications.')
