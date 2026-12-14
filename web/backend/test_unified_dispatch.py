@@ -30,6 +30,17 @@ class UnifiedTests(TestCase):
         self.assertEqual(sum(j["status"]=="queued" for j in self.store.listing()["jobs"]),2)
         retry=self.store.retry(a["id"]);self.assertEqual(retry["attempt"],2)
         pd.sync(self.store);self.assertEqual(len(self.store.listing()["jobs"]),4)
+    def test_owner_approval_priority_preserves_running_and_other_order(self):
+        pd.sync(self.store);self.store.resume();first=self.store.claim(self.store.peek()['id'])
+        music=self.store.submit(Submit(title='Cue',kind='music',params={'prompt':'ambient synth','duration':15}))
+        self.doc['running']=True
+        self.doc['rows'].extend([{'id':'approved_pose','group':'Owner actions','status':'APPROVAL_PENDING','work_key':'d'*64},{'id':'approved_animation','group':'Owner actions','status':'APPROVAL_PENDING','work_key':'e'*64}]);self.write();pd.sync(self.store)
+        jobs=self.store.listing()['jobs'];self.assertEqual(self.store.get(first['id'])['status'],'running')
+        self.assertEqual([j['title'] for j in jobs if j['status']=='queued'],['approved pose','approved animation','correction','Cue'])
+        self.doc['rows']=[r for r in self.doc['rows'] if r['id']!='approved_pose'];self.write();pd.sync(self.store)
+        self.assertEqual([j['title'] for j in self.store.listing()['jobs'] if j['status']=='queued'][0],'approved animation')
+        self.store.pause();self.assertIsNone(self.store.peek())
+
     def test_new_revision_supersedes_pending(self):
         pd.sync(self.store);old=self.store.listing()["jobs"][0]
         self.doc["rows"][0]["work_key"]="c"*64;self.write();pd.sync(self.store)

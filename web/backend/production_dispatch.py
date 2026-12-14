@@ -15,6 +15,26 @@ def config(state,source):
     if len(matches)!=1:raise ValueError("Production source is not registered for unified execution")
     return matches[0]
 
+def prioritize_approvals(store):
+    """Stable partition of live, eligible CPU owner approvals, under one DB transaction.
+
+    Do not interrupt running jobs, bypass pause/holds, or prioritize corrections.
+    Preserve manual ordering within the approval and ordinary-work lanes.
+    """
+    with store.tx() as c:
+        catalogs={r["source"]:json.loads(r["snapshot"]) for r in c.execute("SELECT source,snapshot FROM production_catalog")} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_catalog'").fetchone() else {}
+        eligible={(source,r['id'],r.get('work_key')) for source,s in catalogs.items() for r in s.get('rows',[]) if r.get('group')=='Owner actions' and r.get('status')=='APPROVAL_PENDING'}
+        rows=c.execute("SELECT id,kind,params,position FROM studio_jobs WHERE status='queued' ORDER BY position,created_at,id").fetchall()
+        approvals=[];ordinary=[]
+        for r in rows:
+            p=json.loads(r['params'])
+            (approvals if r['kind']=='production' and p.get('operation')=='APPROVAL_PENDING' and (p.get('source'),p.get('job_id'),p.get('work_key')) in eligible else ordinary).append(r['id'])
+        ordered=approvals+ordinary
+        if ordered!=[r['id'] for r in rows]:
+            for i,j in enumerate(ordered,1):c.execute("UPDATE studio_jobs SET position=? WHERE id=?",(i,j))
+            store.event(c,None,'owner_approvals_prioritized',encode(approvals))
+        return len(approvals)
+
 def sync(store):
     snapshot=snapshots(store.state)
     if snapshot.get("error"):raise ValueError(snapshot["error"])
@@ -54,6 +74,7 @@ def sync(store):
                     VALUES(?,?,1,?,?,?,'production',?,'[]','queued',?,?,?,?)""",
                     (lineage,lineage,e.get("project_id"),e.get("project_name") or s["name"],r["id"].replace("_"," "),encode(p),store.next_position(c),t,t,r.get("detail","")))
                 store.event(c,lineage,"production_imported",r["status"])
+    prioritize_approvals(store)
     return snapshot
 
 def command(store,row,out):

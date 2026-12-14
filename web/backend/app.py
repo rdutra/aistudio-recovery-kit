@@ -519,7 +519,19 @@ def validation_detail(source:str,item:str=Query(...,max_length=200)):
 
 @app.post("/api/validation/{source}/decision")
 def validation_decision(source:str,payload:ValidationDecision):
-    return validation_call(validation.decision,STATE,source,payload.model_dump(exclude_none=True))
+    result=validation_call(validation.decision,STATE,source,payload.model_dump(exclude_none=True))
+    if payload.decision in ('approve','prepare'):
+        # The owner decision is already durable. Best-effort immediate dispatch
+        # refresh prevents approvals waiting behind queued GPU renders.
+        import production_dispatch as dispatch
+        try:
+            if any(e.get('id')==source and e.get('unified') is True for e in dispatch.entries(STATE)):
+                dispatch.sync(studio_store())
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning('Saved owner decision; immediate queue promotion failed: %s',exc)
+            result['message']+=' Decision saved; immediate queue refresh unavailable. Worker reconciliation is still required.'
+    return result
 
 @app.get("/api/validation/{source}/report")
 def validation_report(source:str,item:str=Query(...,max_length=200),path:str=Query(...,max_length=4096),digest:str=Query(...,pattern="^[0-9a-f]{64}$")):
