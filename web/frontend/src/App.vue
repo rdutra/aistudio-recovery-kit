@@ -6,6 +6,7 @@ import ValidationWorkspace from './ValidationWorkspace.vue'
 import CoverageWorkspace from './CoverageWorkspace.vue'
 import AnimationEditor from './AnimationEditor.vue'
 import CharacterLibrary from './CharacterLibrary.vue'
+import PipelineSettings from './PipelineSettings.vue'
 type Job = {id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>;has_error:boolean;elapsed_sec?:number}
 type Status = {timestamp:string;scheduler:string;phosphene:{reachable:boolean;gpu:Record<string,unknown>;memory:Record<string,number>;paused?:boolean};ace_step:{reachable:boolean};disk:{free_gib:number;total_gib:number};jobs:Job[];skills:number}
 type Project = {id:number;name:string;root:string;asset_root:string|null;created_at:string;engine:string}
@@ -14,8 +15,8 @@ type SkillPack={id:string;name:string;description:string;skills:string[]}
 type Asset = {path:string;name:string;kind:string;bytes:number;modified:number;category:string}
 type Skill = {name:string;description:string;linked:boolean;pack:string}
 type AssetDetail = {path:string;reports:{name:string;fields:Record<string,unknown>}[]}
-const nav = [{id:'overview',label:'Overview',icon:'◈'},{id:'projects',label:'Projects',icon:'▱'},{id:'assets',label:'Asset library',icon:'▧'},{id:'character-library',label:'Character & style library',icon:'♙'},{id:'coverage',label:'Animation coverage',icon:'▦'},{id:'animation-editor',label:'Animation editor',icon:'✎'},{id:'queue',label:'Studio queue',icon:'⇅'},{id:'tools',label:'Tools',icon:'♫'},{id:'validation',label:'Review & Validation',icon:'✓'},{id:'jobs',label:'Engine jobs',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'system',label:'System',icon:'⚙'}]
-const page = ref(location.hash.startsWith('#validation')?'validation':location.hash==='#animation-editor'?'animation-editor':location.hash==='#character-library'?'character-library':'overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
+const nav = [{id:'overview',label:'Overview',icon:'◈'},{id:'projects',label:'Projects',icon:'▱'},{id:'assets',label:'Asset library',icon:'▧'},{id:'character-library',label:'Character & style library',icon:'♙'},{id:'coverage',label:'Animation coverage',icon:'▦'},{id:'animation-editor',label:'Animation editor',icon:'✎'},{id:'queue',label:'Studio queue',icon:'⇅'},{id:'tools',label:'Tools',icon:'♫'},{id:'validation',label:'Review & Validation',icon:'✓'},{id:'jobs',label:'Engine jobs',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'settings',label:'Pipeline Settings',icon:'⚙'},{id:'system',label:'System',icon:'◉'}]
+const page = ref(location.hash==='#settings'?'settings':location.hash.startsWith('#validation')?'validation':location.hash==='#animation-editor'?'animation-editor':location.hash==='#character-library'?'character-library':'overview'), status = ref<Status|null>(null), statusError = ref(''), error = ref(''), loading = ref(false)
 const projects = ref<Project[]>([]), projectId = ref<number|null>(null)
 const projectForm = ref({name:'',root:'',asset_root:'',engine:'generic'})
 const engineProfiles=ref<EngineProfile[]>([]),skillPacks=ref<SkillPack[]>([]),packFilter=ref('recommended')
@@ -136,6 +137,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(debounce)})
     <AnimationEditor v-else-if="page==='animation-editor'" :project-id="projectId" :project-name="selectedProject?.name||null" @open-queue="navigate('queue')" />
     <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" @open-animation-editor="navigate('animation-editor')" />
     <EngineTools v-else-if="page==='tools'" :project-id="projectId" :project-name="selectedProject?.name||null" />
+    <PipelineSettings v-else-if="page==='settings'" :project-id="projectId" :projects="projects" />
     <ValidationWorkspace v-else-if="page==='validation'" :project-id="projectId" :project-name="selectedProject?.name||null" :project-engine="selectedProject?.engine||'generic'" />
     <div v-else-if="page==='jobs'" class="content">
       <div class="notice">External engine monitoring. Use Studio queue to submit and control jobs owned by AIStudio. Existing provider jobs remain independent.</div><section class="panel"><div class="section-head"><h3>Engine activity</h3><select v-model="jobGroup"><option value="all">All jobs</option><option value="current">Current</option><option value="queue">Queued</option><option value="history">History</option></select></div><div v-if="!jobs.length" class="empty">No jobs available.</div><div v-for="(j,i) in jobs" :key="j.id||i" class="job-row"><div class="job-main"><strong>{{j.title||j.id||'Untitled job'}}</strong><small>{{j.id}} · {{j.group}} · {{j.engine.engine||'Engine not reported'}}</small><div v-if="j.group==='current'" class="meter"><i :style="{width:pct(j)+'%'}"></i></div></div><div class="job-meta"><span class="tag" :class="{bad:j.has_error}">{{j.status||j.group}}</span><small>{{j.group==='current'?pct(j).toFixed(1)+'%':elapsed(j.elapsed_sec)}}</small></div></div></section>

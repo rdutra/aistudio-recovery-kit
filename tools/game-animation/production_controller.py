@@ -16,6 +16,8 @@ import validation_circuit as circuit
 import recovery_first
 import tera_budget as budget
 import motion_preflight as local_qc
+import chatgpt_pose
+import validation_gate as gate
 import production_queue_controls as studio_control
 from generation_policy import resolve_policy,exhausted,check_resources,ResourceHold,ResourceWait
 from production_project import ProjectConfig,migrate_reference,StrategyRegistry
@@ -115,6 +117,7 @@ class ProductionController:
   with log.open('w') as f:return subprocess.run([str(x) for x in cmd],cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,timeout=timeout).returncode
 
  def validator_call(self,fn,*args,pending=None,**kwargs):
+  if not gate.enabled(self.manifest):raise gate.Disabled("Tera is disabled; provider call refused")
   token=None
   if budget.enabled(self.manifest):
    v=self.state['jobs'].get(getattr(self,'_budget_job',None),{})
@@ -151,7 +154,12 @@ class ProductionController:
   self.update(j,status='LOCAL_MOTION_FAIL',revision=exc.revision,report=None,family=None,semantic_policy=None,validation_pending=None,budget_wait=None,motion_preflight_report=exc.path,motion_preflight_outcome='FAIL',reason=str(exc)+'; no Terra request sent',issues=issues,local_motion_failure_count=int(v.get('local_motion_failure_count',0))+1)
 
  def semantic(self,rev,name,pose=False,enhanced=False,family=None):
-  if not pose and local_qc.enabled(self.manifest) and (Path(rev)/'generation-manifest.json').is_file():self.motion_preflight(rev,family)
+  if not pose and (local_qc.enabled(self.manifest) or not gate.enabled(self.manifest)) and (Path(rev)/'generation-manifest.json').is_file():self.motion_preflight(rev,family)
+  if not gate.enabled(self.manifest):
+   if pose:raise gate.Disabled('Tera disabled; pose needs semantic registration before conditioning')
+   r=gate.receipt(rev);p=self.run/'semantic-bypasses'/(r['source_generation_sha256']+'.json');write(p,r);return r,str(p)
+  if not pose and getattr(self,'_offline_stage',False):
+   raise circuit.ProviderWait('Offline staging complete; saved render awaits budgeted semantic validation',{'revision':str(rev),'pose':False,'enhanced':enhanced,'family':str(family) if family else None})
   # Keep immutable baseline QA hashes for other characters. New characters may pin an independent profile.
   character=read(rev/"source/animation-spec.json")["character"] if not pose and (rev/"source/animation-spec.json").is_file() else name.split("_",1)[0]
   profile=Path(self.manifest.get("character_profiles",{}).get(character,str(self.profile)))
@@ -194,7 +202,7 @@ class ProductionController:
   self.resource_preflight()
   ga.validate_spec(s)
   s['revision']=self.nextrev(s);p=self.run/'specs'/f'{j}_{s["revision"]}.json';write(p,s)
-  self.state[counter]=self.state.get(counter,0)+1;self.update(j,status='RENDERING',spec=str(p),revision=s['revision'],generation_engine=engine,family=None,owner_visual_approval=False,recovered_from=None,report=None,semantic_policy=None,validation_pending=None,budget_wait=None,motion_preflight_report=None,motion_preflight_outcome=None,issues=[] )
+  self.state[counter]=self.state.get(counter,0)+1;self.update(j,status='RENDERING',spec=str(p),revision=s['revision'],generation_engine=engine,family=None,owner_visual_approval=False,recovered_from=None,report=None,semantic_policy=None,semantic_gate=None,validation_pending=None,budget_wait=None,motion_preflight_report=None,motion_preflight_outcome=None,issues=[] )
   dest=self.out/s['character']/s['id']/s['revision']
   rc=self.command([self.P,ROOT/'tools/game-animation/generate_game_animation.py',p,'--output-root',self.out],self.run/'logs'/f'{j}_{s["revision"]}.log',int(s['generation'].get('job_timeout_seconds',3600))+3900)
   if rc>1 or not (dest/'generation-manifest.json').is_file():
@@ -243,9 +251,10 @@ class ProductionController:
   g=read(rev/'generation-manifest.json'); sprite=Path(g['sprite_revision']);q=read(g['qa_report']); m=read(sprite/'manifest.json')
   tech_fail=[x['name'] for x in q['checks'] if x['status']=='FAIL']
   if tech_fail:self.update(j,status='TECHNICAL_FAIL',revision=str(rev),issues=tech_fail,report=rp);return
-  severity=sq.classify(r) if sq.policy_enabled(self.manifest) else None
+  skipped=gate.valid(self.manifest,rev,r)
+  severity=sq.classify(r) if sq.policy_enabled(self.manifest) and not skipped else None
   playback=sq.playback_assessment(r,spec=s,action_specific=self.manifest.get('retry_policy',{}).get('action_specific_qa') is True) if severity is not None and not owner_approved and self.manifest.get("retry_policy",{}).get("playback_uncertainty_owner_review") else None
-  if not owner_approved:
+  if not owner_approved and not skipped:
    if severity is not None:
     self.update(j,semantic_policy=severity)
     if severity['blockers']:self.update(j,status='SEMANTIC_FAIL',revision=str(rev),report=rp,reason='Structural or material semantic failure');return
@@ -267,7 +276,9 @@ class ProductionController:
   partial=verified.get('kind')=='gait_partial'
   if partial and self.manifest.get('retry_policy',{}).get('autonomous_terra') and not owner_approved:
    self.update(j,status='LOOP_REVIEW_REQUIRED',revision=str(rev),report=rp,family=str(candidate),reason='Incomplete gait: generate a complete start, cycle and stop with exact canonical return');return
+  if skipped:self.update(j,semantic_policy=None,semantic_gate='SKIPPED',validation_pending=None,budget_wait=None)
   warning_note='; cosmetic warnings: '+'; '.join(str(issue) for x in severity['cosmetic_warnings'] for issue in x['issues'])[:1200] if severity and severity['cosmetic_warnings'] else ''
+  if skipped:warning_note+='; Tera disabled: semantic quality unverified, owner review mandatory'
   if playback is not None:warning_note+='; owner playback review required: '+ '; '.join(str(i) for x in playback['playback_warnings'] for i in x['issues'])[:900]
   self.update(j,status='FAMILY_CANDIDATE',revision=str(rev),report=rp,family=str(candidate),reason='Start and gait cycle recovered; stop transition missing, not integration-ready' if partial else 'Deterministic playback candidate; exact canonical boundaries; new playback approval required'+warning_note,finalizer_attempt=motion_finalizer.VERSION,finalizer_source=str(rev),source_visual_approval=owner_approved,owner_visual_approval=False)
 
@@ -324,6 +335,8 @@ class ProductionController:
   self._budget_job=j
   try:fn()
   except local_qc.Rejected as exc:self.local_rejection(j,exc)
+  except gate.Disabled as exc:self.update(j,status='POSE_TERA_DISABLED' if j.endswith('_pose') else 'BLOCKED',reason=str(exc))
+  except chatgpt_pose.PoseFallbackError as exc:self.update(j,status='POSE_FALLBACK_HOLD',reason=str(exc))
   except budget.BudgetWait as exc:
    self.update(j,status='VALIDATION_BACKLOG' if exc.kind=='hourly' else 'TERA_REVISION_BUDGET',reason=str(exc),validation_pending=exc.pending or {'resume_existing':True},budget_wait=exc.kind)
   except circuit.ProviderWait as exc:

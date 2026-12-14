@@ -61,3 +61,35 @@ def backlog(v):
 def probe_plan(job,v,state,manifest,review_id):
  rec=state.get('terra_auto_retries',{}).get(job['id'],{});count=int(rec.get('count',0));pose=job['id'].endswith('_pose')
  return {'count':count+1,'review_id':review_id,'engine':'cpu','review_only':not pose,'resume_pose':pose,'validation_probe':True,'evidence':None,'pose':pose,'limit':5,'delay':900,'ltx_failures':int(rec.get('ltx_failures',0)),'key':[VERSION,job['id'],review_id,str(v.get('revision') or v.get('folder')),count+1]}
+
+HEALTH_ID='tera_service_health_probe'
+HEALTH_VERSION='tera-service-health-v1'
+
+def health_plan(manifest,breaker,backlog_count,allowance):
+ """A service check is not an animation revision or an approval."""
+ if not manifest.get('retry_policy',{}).get('independent_tera_health_probe'):return None
+ if not breaker or breaker.get('mode')!='open' or backlog_count or not due(breaker):return None
+ if allowance is None or allowance['remaining']<=0:return None
+ return [HEALTH_VERSION,breaker['epoch'],breaker.get('probe_seq',0),allowance['epoch']]
+
+def offline_render_slots(manifest,breaker,backlog_count,allowance=None):
+ if not breaker or breaker.get('mode')!='open':return 0
+ limit=max(0,min(5,int(manifest.get('retry_policy',{}).get('offline_animation_backlog_limit',0))))
+ if not limit or (allowance is not None and allowance['remaining']<=0):return 0
+ # A due probe takes precedence; staging occurs during cooldown only.
+ if due(breaker):return 0
+ attempts=breaker.get('offline_attempts',0) if breaker.get('offline_round')==breaker.get('probe_seq',0) else 0
+ return max(0,min(limit-backlog_count,limit-attempts))
+
+def offline_render_eligible(row,job,plan,v):
+ if row.get('group')!='Queued' or not plan or plan.get('engine') not in ('ltx','h3'):return False
+ if job.get('deferred') or job.get('pose_art_hold') or job.get('manual_pose_pair') or job.get('kind') in ('ambient','existing_family','native_mirror','character_design'):return False
+ if plan.get('pose') or plan.get('review_only') or plan.get('evidence') or plan.get('historical_recovery') or plan.get('validation_probe'):return False
+ return not (v.get('automatic_retry_cancelled') or v.get('owner_visual_approval') or backlog(v) or v.get('status')=='TERA_REVISION_BUDGET')
+
+def reserve_offline(run,manifest,backlog_count,allowance):
+ """Called under the same controller lease as all production execution."""
+ s=read(run)
+ if not offline_render_slots(manifest,s,backlog_count,allowance):raise ValueError('Offline staging slot no longer available')
+ n=s.get('offline_attempts',0) if s.get('offline_round')==s.get('probe_seq',0) else 0
+ s.update(offline_round=s.get('probe_seq',0),offline_attempts=n+1);write(run,s)

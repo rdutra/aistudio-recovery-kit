@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import {computed,ref,watch,onMounted} from 'vue'
+type Project={id:number;name:string}
+type Settings={chatgpt_image_enabled:boolean;terra_validation_enabled:boolean;version:string;saved_at:string|null;applies:string;owner_approval_required:boolean;deterministic_qc_required:boolean;pose_registration_requires_tera:boolean}
+const props=defineProps<{projectId:number|null;projects:Project[]}>()
+const selected=ref<number|null>(props.projectId),saved=ref<Settings|null>(null),cloud=ref(false),terra=ref(true),busy=ref(false),error=ref(''),notice=ref('')
+let sequence=0
+const dirty=computed(()=>!!saved.value&&(cloud.value!==saved.value.chatgpt_image_enabled||terra.value!==saved.value.terra_validation_enabled))
+const name=computed(()=>props.projects.find(p=>p.id===selected.value)?.name||'Production project')
+async function read(){const seq=++sequence;const id=selected.value;saved.value=null;error.value='';notice.value='';if(id===null){busy.value=false;return}busy.value=true;try{const r=await fetch(`/api/projects/${id}/pipeline-settings`);const d=await r.json();if(!r.ok)throw new Error(d.detail||'Unable to load settings');if(seq===sequence){saved.value=d;cloud.value=d.chatgpt_image_enabled;terra.value=d.terra_validation_enabled}}catch(e){if(seq===sequence)error.value=String(e instanceof Error?e.message:e)}finally{if(seq===sequence)busy.value=false}}
+async function save(){if(!saved.value||selected.value===null||busy.value||!dirty.value)return;const seq=++sequence,id=selected.value;busy.value=true;error.value='';notice.value='';try{const r=await fetch(`/api/projects/${id}/pipeline-settings`,{method:'POST',headers:{'Content-Type':'application/json','X-AIStudio':'1'},body:JSON.stringify({chatgpt_image_enabled:cloud.value,terra_validation_enabled:terra.value,version:saved.value.version})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Unable to save settings');if(seq===sequence){saved.value=d;cloud.value=d.chatgpt_image_enabled;terra.value=d.terra_validation_enabled;notice.value='Settings saved. New jobs will use this policy; any active job finishes under its previous settings.'}}catch(e){if(seq===sequence)error.value=String(e instanceof Error?e.message:e)}finally{if(seq===sequence)busy.value=false}}
+function reset(){if(saved.value){cloud.value=saved.value.chatgpt_image_enabled;terra.value=saved.value.terra_validation_enabled}}
+watch(()=>props.projectId,v=>{if(v!==null&&v!==selected.value)selected.value=v})
+watch(()=>props.projects,ps=>{if(selected.value===null&&ps.length)selected.value=ps.find(p=>p.name==='The Third Interface')?.id??ps[0]?.id??null})
+watch(selected,()=>void read())
+onMounted(()=>{if(selected.value===null&&props.projects.length){selected.value=props.projects.find(p=>p.name==='The Third Interface')?.id??props.projects[0]?.id??null}else void read()})
+</script>
+<template>
+  <div class="pipeline-settings">
+    <section class="hero"><div><span class="eyebrow">PRODUCTION POLICY</span><h2>Pipeline settings</h2><p>Control cloud image generation and semantic validation independently for each configured production project.</p></div><div class="pill"><i class="dot"/> Next job boundary</div></section>
+    <section class="panel"><div class="section-head"><h3>Project scope</h3><button class="secondary" :disabled="busy||selected===null" @click="read">↻ Reload</button></div><label>Production project<select v-model="selected" :disabled="busy"><option :value="null">Choose a project</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}}</option></select></label><p v-if="error" class="alert queue-alert" role="alert">{{error}}</p><p v-else-if="busy&&!saved" class="muted">Loading saved policy…</p></section>
+    <section v-if="saved" class="panel settings-controls">
+      <div class="section-head"><div><span class="eyebrow">GENERATION &amp; QUALITY</span><h3>{{name}}</h3></div><span class="tag">{{dirty?'Unsaved changes':'Saved'}}</span></div>
+      <div class="setting-row"><div><h3>ChatGPT image generation</h3><p>Use signed-in Codex image generation as a fallback for static poses after repeated FLUX failures. Disabled: use the local FLUX route only.</p><small class="muted">Separate image attempt cap · no video generation</small></div><button type="button" role="switch" :aria-checked="cloud" aria-label="ChatGPT image generation" class="setting-switch" :class="{on:cloud}" :disabled="busy" @click="cloud=!cloud"><span class="switch-track"><i/></span><span>{{cloud?'Enabled':'Disabled'}}</span></button></div>
+      <div class="setting-row"><div><h3>Tera validation gate</h3><p>Require AI semantic validation before final animation review. Disabled: skip Tera calls and send technically valid animation families to owner playback review.</p><small class="muted">Does not disable deterministic integrity checks or owner approval</small></div><button type="button" role="switch" :aria-checked="terra" aria-label="Tera validation gate" class="setting-switch" :class="{on:terra}" :disabled="busy" @click="terra=!terra"><span class="switch-track"><i/></span><span>{{terra?'Enabled':'Disabled'}}</span></button></div>
+      <p v-if="!terra" class="alert queue-alert">Semantic quality will be unverified. Standing poses go directly to owner review after local registration. Seated poses use owner-provided landmarks to prepare a preview. No automated publication or conditioning approval.</p>
+      <div class="settings-actions"><div><small class="muted">{{saved.saved_at?'Last saved '+new Date(saved.saved_at).toLocaleString():'Using existing manifest defaults'}}</small></div><div class="queue-actions"><button class="secondary" :disabled="busy||!dirty" @click="reset">Discard changes</button><button class="primary" :disabled="busy||!dirty" @click="save">{{busy?'Saving…':'Save settings'}}</button></div></div>
+      <p v-if="notice" class="notice" role="status">{{notice}}</p>
+    </section>
+    <section class="panel"><h3>Always enforced</h3><div class="engine-row"><span>Deterministic sprite and motion QC</span><span class="tag">Required</span></div><div class="engine-row"><span>Canonical boundaries and atlas integrity</span><span class="tag">Required</span></div><div class="engine-row"><span>Final owner playback approval</span><span class="tag">Required</span></div><p class="muted small">Existing approvals, provider budgets, failure history and generated files remain intact when settings change.</p></section>
+  </div>
+</template>

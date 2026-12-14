@@ -17,7 +17,7 @@ from urllib.request import urlopen
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, ConfigDict
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -129,6 +129,33 @@ def update_project_engine(project_id:int,payload:ProjectEngineInput):
         if not conn.execute("UPDATE projects SET engine=? WHERE id=?",(payload.engine,project_id)).rowcount:
             raise HTTPException(404,"Project not found")
         return dict(conn.execute("SELECT * FROM projects WHERE id=?",(project_id,)).fetchone())
+
+import pipeline_settings as pipeline_config
+
+class PipelineSettingsInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    chatgpt_image_enabled: StrictBool
+    terra_validation_enabled: StrictBool
+    version: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+def pipeline_project(project_id):
+    with db() as conn:
+        if not conn.execute("SELECT id FROM projects WHERE id=?",(project_id,)).fetchone():raise HTTPException(404,"Project not found")
+
+@app.get("/api/projects/{project_id}/pipeline-settings")
+def get_pipeline_settings(project_id:int):
+    pipeline_project(project_id)
+    try:return pipeline_config.read(ROOT,STATE,project_id)
+    except (LookupError,FileNotFoundError) as e:raise HTTPException(404,str(e))
+    except (OSError,ValueError) as e:raise HTTPException(422,str(e))
+
+@app.post("/api/projects/{project_id}/pipeline-settings")
+def update_pipeline_settings(project_id:int,payload:PipelineSettingsInput):
+    pipeline_project(project_id)
+    try:return pipeline_config.save(ROOT,STATE,project_id,payload.model_dump())
+    except (LookupError,FileNotFoundError) as e:raise HTTPException(404,str(e))
+    except RuntimeError as e:raise HTTPException(409,str(e))
+    except (OSError,ValueError) as e:raise HTTPException(422,str(e))
 
 @app.delete("/api/projects/{project_id}")
 def remove_project(project_id: int):
@@ -470,8 +497,9 @@ class ValidationDecision(BaseModel):
     model_config=ConfigDict(extra="forbid")
     id:str=Field(min_length=1,max_length=200)
     digest:str=Field(pattern="^[0-9a-f]{64}$")
-    decision:Literal["approve","reject"]
+    decision:Literal["approve","reject","prepare"]
     notes:str=Field(default="",max_length=1800)
+    landmarks:dict[str,float]|None=None
 
 def validation_call(fn,*args):
     import subprocess
@@ -491,7 +519,7 @@ def validation_detail(source:str,item:str=Query(...,max_length=200)):
 
 @app.post("/api/validation/{source}/decision")
 def validation_decision(source:str,payload:ValidationDecision):
-    return validation_call(validation.decision,STATE,source,payload.model_dump())
+    return validation_call(validation.decision,STATE,source,payload.model_dump(exclude_none=True))
 
 @app.get("/api/validation/{source}/report")
 def validation_report(source:str,item:str=Query(...,max_length=200),path:str=Query(...,max_length=4096),digest:str=Query(...,pattern="^[0-9a-f]{64}$")):

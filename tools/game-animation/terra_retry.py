@@ -7,13 +7,15 @@ next wave. Owner feedback remains guidance, not an intermediate gate.
 import copy, datetime as dt, json, hashlib
 from pathlib import Path
 import semantic_quality_policy as sq
+import chatgpt_pose
+import failure_strategy as fs
 # Keep lightweight catalog imports free of image-processing dependencies.
 import re
 
 VERSION = 'terra-auto-v1'
 FAILURES = {'LOCAL_MOTION_FAIL','SEMANTIC_FAIL','TECHNICAL_FAIL','BLOCKED','REVIEW_REQUIRED',
             'LOOP_REVIEW_REQUIRED','CANDIDATE_REVIEW_REQUIRED','POSE_REVIEW_REQUIRED',
-            'OWNER_REJECTED_HOLD','RESOURCE_WAIT','OWNER_APPROVED_NEEDS_LOOP','OWNER_APPROVED_GAIT_PARTIAL'}
+            'OWNER_REJECTED_HOLD','RESOURCE_WAIT','POSE_FALLBACK_HOLD','OWNER_APPROVED_NEEDS_LOOP','OWNER_APPROVED_GAIT_PARTIAL'}
 COMPLEX = {'walking','running','turning','standing_up','sitting_down','transition','composite','object_interaction'}
 STRATEGIES = (
     'Prioritize the observed failure. Make motion explicit and keep all unaffected regions stable.',
@@ -82,6 +84,8 @@ def corrected(spec,report,owner_note,attempt,strategy=None):
     note=('\nOwner final-playback feedback (mandatory): '+owner_note.strip()) if owner_note else ''
     advice=compact_feedback(report)
     result['motion_notes']=base+note+'\n[Tera automatic correction] '+STRATEGIES[(attempt-1)%len(STRATEGIES)]+(' '+advice if advice else '')
+    if strategy and strategy.startswith('repeat:'):
+        result['motion_notes']=base+note+'\n[Tera automatic correction] '+fs.instruction(strategy)+(' '+advice if advice else '')
     if strategy in ('anchored_idle_h3','positive_idle_ltx') and result.get('action')=='idle':
         result['motion_notes']=base+note+'\n[Tera automatic correction] Quiet held pose: planted feet and unchanged facing. Only tiny natural upper-chest breathing and, if visible, an occasional blink. Hold the supplied silhouette and composition throughout. The movement can be almost imperceptible; preserve exact neutral handoff.'
     result['generation']['seed']=(int(result['generation'].get('seed',62100))+1009+attempt*17)%2147483647
@@ -148,14 +152,16 @@ def plan(job,v,state,manifest,review=None,processed=None,now=None):
         a=Path(review['artifact']).resolve();r=Path(v['revision']).resolve()
         rejected_source=a==r or a.is_relative_to(r)
     evidence=None if pose or review_only or rejected_source else evidence_route(v,record,review_id,sq.policy_enabled(manifest),manifest.get("retry_policy",{}).get("playback_uncertainty_owner_review") is True)
-    eng='flux' if pose else 'cpu' if review_only or evidence else engine(spec,count,ltx_failures)
+    route=chatgpt_pose.route(manifest,v,record) if pose else None
+    if route=='hold':return None
+    eng='chatgpt_image' if route=='chatgpt_image' else 'flux' if pose else 'cpu' if review_only or evidence else engine(spec,count,ltx_failures)
     return {'count':count+1,'review_id':review_id,'engine':eng,'review_only':review_only,'evidence':evidence,'pose':pose,'limit':limit,'delay':delay,'ltx_failures':ltx_failures,
-            'key':[VERSION,job['id'],review_id,count+1,str(v.get('revision',''))]+(['temporal-evidence-v1',evidence['key']] if evidence else [])}
+            'key':[VERSION,job['id'],review_id,count+1,str(v.get('revision','')),eng]+(['temporal-evidence-v1',evidence['key']] if evidence else [])}
 
 def begin(state,job,p):
     now=dt.datetime.now(dt.timezone.utc)
     previous=state.get('terra_auto_retries',{}).get(job,{})
-    record={'historical_attempts':list(previous.get('historical_attempts',[])),'last_strategy':p.get('strategy') or previous.get('last_strategy'),'evidence_attempts':list(previous.get('evidence_attempts',[])),'resource_waits':previous.get('resource_waits',0),'count':p['count'],'review_id':p['review_id'],'ltx_failures':p['ltx_failures']+int(p['engine']=='ltx'),
+    record={'pose_generation_failures':previous.get('pose_generation_failures',0),'chatgpt_pose_attempts':previous.get('chatgpt_pose_attempts',0),'pose_visual_failures':previous.get('pose_visual_failures',0),'failure_signature':p.get('failure_signature') or previous.get('failure_signature',[]),'failure_revisions':p.get('failure_revisions') or previous.get('failure_revisions',[]),'historical_attempts':list(previous.get('historical_attempts',[])),'last_strategy':p.get('strategy') or previous.get('last_strategy'),'evidence_attempts':list(previous.get('evidence_attempts',[])),'resource_waits':previous.get('resource_waits',0),'count':p['count'],'review_id':p['review_id'],'ltx_failures':p['ltx_failures']+int(p['engine']=='ltx'),
             'last_engine':p['engine'],'started':now.isoformat(),
             'next_at':(now+dt.timedelta(seconds=p['delay'] if p['count']%p['limit']==0 else 30)).isoformat()}
     if p.get('evidence'):record['evidence_attempts'].append(p['evidence']['key'])

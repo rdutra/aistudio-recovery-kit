@@ -46,7 +46,9 @@ def select(job,v,record,review,idx,history=()):
  tried=set(record.get('historical_attempts',[]));out=[]
  for x in sorted(rev.parent.glob('r[0-9]*')):
   if not x.is_dir() or str(x) in rejected or signature(x)!=sig:continue
-  g=load(x/'generation-manifest.json');hit=idx.get(g.get('video_sha256'))
+  g=load(x/'generation-manifest.json')
+  if not Path(g.get('video_path') or '/nonexistent').is_file():continue
+  hit=idx.get(g.get('video_sha256'))
   if not hit:continue
   rp,r=hit;spec=load(x/'source/animation-spec.json');a=sq.classify(r)
   if a['blockers']:continue

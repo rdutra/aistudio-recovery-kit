@@ -21,7 +21,7 @@ class RecoveryFirstTests(unittest.TestCase):
     r=idle_report();next(x for x in r['checks'] if x['name']=='missing_or_deformed_limbs').update(status='REVIEW_REQUIRED',severity='MEDIUM',detected_issues=['Leg deformation is possible.']);self.assertIsNone(sq.playback_assessment(r,{'action':'idle','loop_behavior':'loop'},True))
  def test_historical_selection_and_owner_rejection(self):
     with tempfile.TemporaryDirectory() as tmp:
-        p=Path(tmp);a=p/'r001';b=p/'r002';a.mkdir();b.mkdir();g={'video_sha256':'abc'};rp=p/'report.json';rp.write_text(json.dumps(idle_report()));
+        p=Path(tmp);a=p/'r001';b=p/'r002';a.mkdir();b.mkdir();video=p/'source.mp4';video.write_bytes(b'test');g={'video_sha256':'abc','video_path':str(video)};rp=p/'report.json';rp.write_text(json.dumps(idle_report()));
         for r in (a,b):
             (r/'source').mkdir();(r/'source/animation-spec.json').write_text('{"action":"idle","loop_behavior":"loop"}');(r/'generation-manifest.json').write_text(json.dumps(g))
         v={'revision':str(b),'status':'REVIEW_REQUIRED'};idx={'abc':(rp,idle_report())}
@@ -30,6 +30,7 @@ class RecoveryFirstTests(unittest.TestCase):
             self.assertEqual(rf.select({'id':'test'},v,{}, {'decision':'VISUAL_REJECTED'},idx),[])
             self.assertEqual(len(rf.select({'id':'test'},v,{'historical_attempts':[choices[0]['key']]},None,idx)),0) # same immutable manifest and report checksum
             self.assertEqual(len(rf.select({'id':'test'},v,{},None,idx,[{'decision':'VISUAL_REJECTED','artifact':str(a)}])),1)
+            video.unlink();self.assertEqual(rf.select({'id':'test'},v,{},None,idx),[])
  def test_generated_idle_crop_and_localization(self):
     start=np.zeros((80,48,4),dtype=np.uint8);start[10:70,14:34]=[50,60,70,255]
     frames=[start.copy() for _ in range(25)]

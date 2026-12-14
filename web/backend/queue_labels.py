@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 
-ENGINES={"ltx":"LTX 2.5","h3":"Hailuo H3","flux":"FLUX 3 Klein","ace":"ACE-Step","audiogen":"AudioGen","cpu":"CPU / validation","unknown":"Engine unconfirmed"}
+ENGINES={"chatgpt_image":"ChatGPT Image Generation","ltx":"LTX 2.5","h3":"Hailuo H3","flux":"FLUX 3 Klein","ace":"ACE-Step","audiogen":"AudioGen","cpu":"CPU / validation","unknown":"Engine unconfirmed"}
 TYPES={"animation":"Animation","pose":"Pose image","image":"Image","video":"Video","music":"Music","sfx":"Sound effect","validation":"Validation","production":"Production task","ambient":"Ambient effect"}
 
 def info(engine,kind,certainty="planned"):
@@ -18,10 +18,10 @@ def production_info(row,params,active=False):
     if params.get("operation")=="APPROVAL_PENDING":
         return info("cpu","validation")
     if kind=="pose" or params.get("phase")=="pose":
-        return info("flux","pose","reported" if active and row.get("group")=="Active" else "planned")
+        return info(planned if planned in ("flux","chatgpt_image") else "flux","pose","reported" if active and row.get("group")=="Active" else "planned")
     if active and row.get("group")=="Active" and row.get("actual_engine") in ("ltx","h3"):
         return info(row["actual_engine"],kind or "animation","reported")
-    if planned in ("ltx","h3","flux","cpu"):
+    if planned in ("ltx","h3","flux","cpu","chatgpt_image"):
         return info(planned,kind or ("animation" if planned in ("ltx","h3") else "production"))
     return info("unknown",kind or "production")
 
