@@ -27,7 +27,7 @@ launch competing work or bypass locks. Read-only diagnostics remain available.
 
 ## Inspect the live engine
 
-Check Phosphene with `GET /agents/info` or the `phosphene status` command, then inspect `GET /image/engine_status` for the selected FLUX 3 preset, cache state, and hardware fit. Do not assume settings from the last session. The current 24 GB Mac supports `flux3_distilled_q4`; Q6 and Q8 require a larger machine. The Q4 weights are cached here, while the isolated FLUX 3 worker installs on first use. Use a small canvas and at most one reference image on this Mac. The FLUX 3 validator requires dimensions divisible by 16 and at most 768×768 pixels’ worth of area below 32 GB RAM. For the supported small presets, use `1:1s` (512×512), `16:9s` (768×432), or `9:16s` (432×768).
+Check Phosphene with `GET /agents/info` or the `phosphene status` command, then inspect `GET /image/engine_status` for the selected FLUX 3 preset, cache state, and hardware fit. Do not assume settings from the last session. The current 24 GB Mac supports `flux3_distilled_q4`; Phosphene v5.2.13 reports Q4 at 9.5 GiB and Q8 at 11.5 GiB (both fit this Mac); Q8 is not necessarily cached and Q6 is still reported incompatible. Keep Q4 as the default and rely on live hardware fit and cache telemetry. The Q4 weights are cached here, while the isolated FLUX 3 worker installs on first use. Use a small canvas and at most one reference image on this Mac. The FLUX 3 validator requires dimensions divisible by 16 and at most 768×768 pixels’ worth of area below 32 GB RAM. For the supported small presets, use `1:1s` (512×512), `16:9s` (768×432), or `9:16s` (432×768).
 
 ## Generate through Phosphene
 

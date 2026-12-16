@@ -7,7 +7,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-VERSION = "1.0"
+from motion_quality import validate as validate_motion, evaluate as evaluate_motion
+from weighted_mesh import validate as validate_mesh, deform as deform_mesh, raster as raster_mesh
+
+VERSION = "1.1"
 GREEN = (0,255,0)
 
 class RigError(ValueError):
@@ -59,9 +62,9 @@ def load_rgba(path):
 
 def load_job(clip_path):
     clip=read(clip_path)
-    if clip.get("schema_version")!="1.0": raise RigError("Unknown clip schema")
+    if clip.get("schema_version") not in ("1.0","1.1"): raise RigError("Unknown clip schema")
     rig_path=resolve(clip_path.parent,clip["rig"]); rig=read(rig_path)
-    if rig.get("schema_version")!="1.0": raise RigError("Unknown rig schema")
+    if rig.get("schema_version") not in ("1.0","1.1"): raise RigError("Unknown rig schema")
     for value in (rig["character"],rig["direction"],clip["id"],clip["revision"]): name(value)
     w,h=[integer(v,16,2048,"canvas dimension") for v in rig["canvas"]]
     anchor=point(rig["anchor"]); origin=point(rig["root_origin"])
@@ -82,13 +85,22 @@ def load_job(clip_path):
     if not raw_colors or any(not isinstance(c,list) or len(c)!=3 or any(type(v)!=int or not 0<=v<=255 for v in c) for c in raw_colors): raise RigError("Invalid palette")
     palette={tuple(c) for c in raw_colors}
     if GREEN in palette: raise RigError("Chroma must not be in palette")
-    parts=[]; seen=set()
+    parts=[]; seen=set(); meshes={}; bind={}
+    for bid,b in bones.items():
+        bind[bid]=(bind[b["parent"]] if b.get("parent") else transform(origin))@transform(point(b["joint"]),b.get("rest_angle",0))
     for p in rig["parts"]:
         pid=name(p["id"])
         if pid in seen or p["bone"] not in bones: raise RigError("Duplicate part or unknown bone")
         seen.add(pid); path=resolve(rig_path.parent,p["image"]); a=load_rgba(path)
         if any(tuple(c) not in palette for c in np.unique(a[a[:,:,3]>0,:3],axis=0)): raise RigError(f"Unapproved part colors: {path}")
         point(p["pivot"]); integer(p["z"],-10000,10000,"z")
+        if "mesh" in p:
+            if rig["schema_version"]!="1.1":raise RigError("Weighted meshes require rig schema 1.1")
+            mesh=validate_mesh(p["mesh"],bones,a.shape)
+            # A rest-space mesh must cover every visible texture pixel.
+            covered,folded=raster_mesh(a,mesh,mesh[0],a.shape[1],a.shape[0])
+            if folded or not np.array_equal(covered,a):raise RigError("Mesh must cover the exact visible texture: "+pid)
+            meshes[pid]=mesh
         parts.append((p,path,a))
     if not parts: raise RigError("No artwork parts")
     refs=[resolve(rig_path.parent,p) for p in rig["references"]]
@@ -100,19 +112,21 @@ def load_job(clip_path):
     keys=clip["keyframes"]; end=count if clip["loop"] else count-1
     times=[integer(k["frame"],0,end,"keyframe") for k in keys]
     if not times or times[0]!=0 or times[-1]!=end or times!=sorted(set(times)): raise RigError("Keyframes must start at 0, end at terminal frame, and strictly increase")
-    poses=[]
+    poses=[]; visibility_keys=[]
     for k in keys:
         if set(k["bones"])!=set(bones): raise RigError("Every keyframe must explicitly specify every bone")
-        pose={}
+        pose={}; visibility={}
         for bid,v in k["bones"].items():
+            if "visible" in v and (clip["schema_version"]!="1.1" or type(v["visible"])!=bool):raise RigError("Visibility requires schema 1.1 boolean")
+            visibility[bid]=v.get("visible",True)
             xy=point(v.get("offset",[0,0])); angle=v.get("angle",0); transform(xy,angle)
             if bones[bid].get("parent") is not None and np.any(xy) and not bones[bid].get("allow_translation",False):
                 raise RigError(f"Joint {bid} translation forbidden; preserve bone length")
             if "angle_limits" in bones[bid] and not bones[bid]["angle_limits"][0]<=angle<=bones[bid]["angle_limits"][1]:
                 raise RigError(f"Joint {bid} exceeds authored angle limits")
             pose[bid]=[float(xy[0]),float(xy[1]),float(angle)]
-        poses.append(pose)
-    if clip["loop"] and poses[0]!=poses[-1]: raise RigError("Loop terminal pose must exactly match frame zero; terminal is not exported")
+        poses.append(pose);visibility_keys.append(visibility)
+    if clip["loop"] and (poses[0]!=poses[-1] or visibility_keys[0]!=visibility_keys[-1]): raise RigError("Loop terminal pose must exactly match frame zero; terminal is not exported")
     contacts=clip.get("contacts",[])
     for c in contacts:
         if c["bone"] not in bones: raise RigError("Unknown contact bone")
@@ -128,6 +142,7 @@ def load_job(clip_path):
             raise RigError("Walking contact requires explicit x_per_frame (root-relative ground velocity)")
         if not all(any(c["start"]<=i<=c["end"] for c in contacts) for i in range(count)):
             raise RigError("Walking requires at least one planted foot at every sample")
+    validate_motion(clip.get("motion_quality"),bones,w,h,count)
     return locals()
 
 def matrices(job, frame):
@@ -143,10 +158,26 @@ def matrices(job, frame):
         world[bid]=(world[parent] if parent else transform(job["origin"]))@local
     return world
 
+def visible_bones(job,frame):
+    i=max(i for i,t in enumerate(job["times"]) if t<=frame)
+    result={}
+    for bid,b in job["bones"].items():result[bid]=job["visibility_keys"][i][bid] and (result[b["parent"]] if b.get("parent") else True)
+    return result
+
 def render_frame(job, frame):
     w,h=job["w"],job["h"]; world=matrices(job,frame)
-    out=np.zeros((h,w,4),np.uint8); clipped=[]
+    out=np.zeros((h,w,4),np.uint8); clipped=[];visible=visible_bones(job,frame)
     for p,path,a in sorted(job["parts"],key=lambda v:v[0]["z"]):
+        if not visible[p["bone"]]:continue
+        if p["id"] in job["meshes"]:
+            mesh=job["meshes"][p["id"]]
+            attachment=job["bind"][p["bone"]]@transform(-point(p["pivot"]))
+            dst=deform_mesh(mesh,job["bind"],world,attachment)
+            warped,folded=raster_mesh(a,mesh,dst,w,h)
+            if folded:clipped.append(p["id"]+":mesh_fold")
+            if dst[:,0].min()<0 or dst[:,0].max()>=w or dst[:,1].min()<0 or dst[:,1].max()>=h:clipped.append(p["id"]+":mesh_bounds")
+            mask=warped[:,:,3]>0;out[mask]=warped[mask]
+            continue
         m=world[p["bone"]]@transform(-point(p["pivot"]))
         yy,xx=np.where(a[:,:,3]>0); x0,x1=xx.min(),xx.max(); y0,y1=yy.min(),yy.max()
         corners=(m@np.array([[x0,x1,x1,x0],[y0,y0,y1,y1],[1,1,1,1]]))[:2]
@@ -188,6 +219,7 @@ def render(clip_path, output_root, dry_run=False):
     if clip.get("expected_endpoint"):
         prior=load_rgba(resolve(clip_path.parent,clip["expected_endpoint"]))
         check("exact_expected_endpoint",np.array_equal(prior,frames[-1]),"Pixel-exact RGBA equality")
+    checks.extend(evaluate_motion(clip.get("motion_quality"),frames,worlds,[visible_bones(job,i) for i in range(count)]))
     dest.mkdir(parents=True,exist_ok=False); sources=dest/"source"; sources.mkdir()
     inputs=[clip_path,job["rig_path"],job["palette_path"],*job["refs"],*[p for _,p,_ in job["parts"]]]
     for key in ("previous_endpoint","expected_endpoint"):
@@ -217,9 +249,15 @@ def render(clip_path, output_root, dry_run=False):
     # GIF delays quantized to centiseconds, with cumulative rounding.
     delays=[10*(round((i+1)*100/fps)-round(i*100/fps)) for i in range(count)]
     imgs[0].save(dest/"preview.gif",save_all=True,append_images=imgs[1:],duration=delays,disposal=2,**({"loop":0} if clip["loop"] else {}))
+    if clip.get("motion_quality"):
+        scale=clip["motion_quality"].get("display_scale",1); size=(max(1,round(w*scale)),max(1,round(h*scale)))
+        small=[]
+        for a in frames:
+            im=Image.new("RGB",(w,h),(45,48,55)); rgba=Image.fromarray(a); im.paste(rgba,(0,0),rgba);small.append(im.resize(size,Image.Resampling.NEAREST))
+        small[0].save(dest/"game_scale_preview.gif",save_all=True,append_images=small[1:],duration=delays,disposal=2,loop=0)
     status="FAIL" if any(c["status"]=="FAIL" for c in checks) else "PASS"
     write(dest/"qc_report.json",{"technical_status":status,"visual_status":"REVIEW_REQUIRED","production_approval":False,"checks":checks,"limitations":"No proof of natural gait, appearance, continuous playback or Godot registration; human review required."})
-    write(dest/"manifest.json",{"pipeline":"cutout-rig","version":VERSION,"character":rig["character"],"direction":rig["direction"],"action":clip["action"],"id":clip["id"],"revision":clip["revision"],"frame_size":[w,h],"frame_count":count,"fps":fps,"loop":clip["loop"],"columns":cols,"rows":rows,"frame_order":"row-major","anchor":rig["anchor"],"anchor_coordinate_system":"cell top-left, x right, y down","interpolation":"linear translation and rotation; nearest-neighbor rasterization","prop_ownership":rig["prop_ownership"],"palette":str(job["palette_path"]),"input_hashes":provenance,"frame_sha256":[hashlib.sha256(a.tobytes()).hexdigest() for a in frames],"output_hashes":{p.name:sha(p) for p in dest.iterdir() if p.is_file()},"technical_status":status,"production_approval":False})
+    write(dest/"manifest.json",{"pipeline":"weighted-rig" if job["meshes"] else "cutout-rig","version":VERSION,"character":rig["character"],"direction":rig["direction"],"action":clip["action"],"id":clip["id"],"revision":clip["revision"],"frame_size":[w,h],"frame_count":count,"fps":fps,"loop":clip["loop"],"columns":cols,"rows":rows,"frame_order":"row-major","anchor":rig["anchor"],"anchor_coordinate_system":"cell top-left, x right, y down","interpolation":"linear translation and rotation; nearest-neighbor rasterization","prop_ownership":rig["prop_ownership"],"palette":str(job["palette_path"]),"input_hashes":provenance,"frame_sha256":[hashlib.sha256(a.tobytes()).hexdigest() for a in frames],"output_hashes":{p.name:sha(p) for p in dest.iterdir() if p.is_file()},"technical_status":status,"production_approval":False})
     return {"status":status,"visual_status":"REVIEW_REQUIRED","output":str(dest),"frames":count}
 
 def main():

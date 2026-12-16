@@ -9,8 +9,9 @@ type QueueResponse={queue:QueueState;jobs:StudioJob[]}
 type Event={seq:number;at:string;event:string;detail:string}
 const props=defineProps<{projectId:number|null;projectName:string|null;engineJobs:{id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>}[];engineReachable:boolean}>()
 const emit=defineEmits<{(e:'open-validation'):void;(e:'open-animation-editor'):void}>()
-const data=ref<QueueResponse|null>(null), error=ref(''), busy=ref(false), selectedId=ref<string|null>(null), events=ref<Event[]>([]), log=ref(''), notes=ref(''), drag=ref<string|null>(null), filter=ref('all'), showSubmit=ref(true)
+const data=ref<QueueResponse|null>(null), error=ref(''), busy=ref(false), selectedId=ref<string|null>(null), events=ref<Event[]>([]), log=ref(''), notes=ref(''), drag=ref<string|null>(null), filter=ref('review'), showSubmit=ref(true)
 const form=ref({title:'',kind:'image',prompt:'',seed:42,aspect:'1:1s',reference:'',mode:'t2v',duration:5,width:512,height:320,quality:'balanced',h3_quality:'draft',h3_length:'3s',image:'',start_image:'',end_image:'',spec_path:''})
+const corrections=ref<StudioJob[]>([]), correctionPaths=ref<Record<string,string>>({})
 const queue=computed(()=>data.value?.jobs.filter(j=>j.status==='queued')||[])
 const engineCounts=computed(()=>{const result:Record<string,{label:string;count:number}>= {};for(const j of queue.value){const g=j.generation;if(!g)continue;const item=result[g.engine]||{label:g.engine_label,count:0};item.count++;result[g.engine]=item}return result})
 const active=computed(()=>data.value?.jobs.filter(j=>['running','cancel_requested'].includes(j.status))||[])
@@ -26,7 +27,7 @@ async function api<T>(path:string,body?:unknown):Promise<T>{
  return r.json() as Promise<T>
 }
 function err(e:unknown){return e instanceof Error?e.message:String(e)}
-async function refresh(){if(refreshing||busy.value)return;refreshing=true;try{data.value=await api<QueueResponse>('')}catch(e){error.value=err(e)}finally{refreshing=false}}
+async function refresh(){if(refreshing||busy.value)return;refreshing=true;try{data.value=await api<QueueResponse>('');corrections.value=await api<StudioJob[]>('/corrections')}catch(e){error.value=err(e)}finally{refreshing=false}}
 async function mutate(path:string,body:unknown={}){if(busy.value)return;busy.value=true;error.value='';try{const result=await api<StudioJob|QueueResponse>(path,body);data.value=await api<QueueResponse>('');return result}catch(e){error.value=err(e);try{data.value=await api<QueueResponse>('')}catch{} }finally{busy.value=false}}
 function kindChanged(){form.value.duration=form.value.kind==='music'?30:5}
 async function submit(){
@@ -34,6 +35,7 @@ async function submit(){
  if(f.kind==='image')params={prompt:f.prompt,seed:f.seed,aspect:f.aspect,reference:f.reference||null}
  else if(f.kind==='video')params={prompt:f.prompt,mode:f.mode,seed:f.seed,duration:f.duration,width:f.width,height:f.height,quality:f.quality,h3_quality:f.h3_quality,h3_length:f.h3_length,image:f.mode==='i2v'?f.image:null,start_image:f.mode==='keyframe'?f.start_image:null,end_image:f.mode==='keyframe'?f.end_image:null}
  else if(f.kind==='animation')params={spec_path:f.spec_path}
+ else if(f.kind==='rig')params={clip_path:f.spec_path}
  else params={prompt:f.prompt,duration:f.duration}
  const result=await mutate('/submit',{title:f.title,kind:f.kind,project_id:props.projectId,params})
  if(result&&'id' in result){form.value.title='';await inspect(result.id)}
@@ -52,7 +54,8 @@ async function review(decision:'approve'|'reject'){const j=selected.value;if(!j?
 async function resume(){const hold=data.value?.queue.hold;if(hold&&!confirm('Recovery hold: confirm that previous generator processes and provider jobs have been inspected and are safe to continue.'))return;await mutate('/resume',{reconciled:!!hold})}
 function src(a:Artifact){return '/api/queue/'+selectedId.value+'/media?'+new URLSearchParams({path:a.path})}
 function label(s:string){return ({review:'Awaiting review',cancel_requested:'Cancelling / draining',interrupted:'Recovery required'} as Record<string,string>)[s]||s.replaceAll('_',' ')}
-function canRetry(j:StudioJob){return ['failed','cancelled','rejected','interrupted','blocked'].includes(j.status)&&!data.value?.jobs.some(x=>x.lineage===j.lineage&&x.attempt>j.attempt)}
+async function submitCorrection(j:StudioJob){const r=await mutate('/'+j.id+'/correction',{clip_path:correctionPaths.value[j.id]});if(r){await refresh();if('id' in r)await inspect(r.id)}}
+function canRetry(j:StudioJob){return !(j.kind==='rig'&&j.status==='rejected')&&j.kind!=='rig_import'&&['failed','cancelled','rejected','interrupted','blocked'].includes(j.status)&&!data.value?.jobs.some(x=>x.lineage===j.lineage&&x.attempt>j.attempt)}
 function date(t:string){return new Date(t).toLocaleString()}
 onMounted(()=>{void refresh();timer=setInterval(()=>{void refresh();if(selectedId.value&&active.value.some(j=>j.id===selectedId.value))void loadDetail()},3000)})
 onUnmounted(()=>clearInterval(timer))
@@ -64,11 +67,13 @@ onUnmounted(()=>clearInterval(timer))
  <div v-if="queue.length" class="queue-engine-summary"><span v-for="(e,k) in engineCounts" :key="k" class="engine-chip" :data-engine="k">{{e.label}} · {{e.count}}</span></div><p class="muted">{{data?.queue.worker_message||'Connecting to worker…'}}</p><p v-if="data?.queue.hold" class="alert queue-alert">{{data.queue.hold}}</p><p v-if="!workerOnline" class="muted small">Start the independent worker using ./studio.sh worker-start.</p>
  </section>
  <div v-if="error" class="alert queue-alert" role="alert">{{error}}</div>
+ <section class="panel"><div class="section-head"><h3>Animation corrections · {{corrections.length}}</h3></div><p class="muted">Rejected rigs need authored changes before rendering. Feedback is preserved automatically.</p><p v-if="!corrections.length" class="empty">No pending corrections.</p><div v-for="j in corrections" :key="j.id" class="job-row"><div class="job-main"><strong>{{j.title}}</strong><small>{{j.project_name}} · {{j.id}}</small><p>{{j.review_notes||'No feedback supplied'}}</p><label>Corrected clip path<input v-model="correctionPaths[j.id]" placeholder="Absolute path to revised clip.json"></label><button class="secondary" :disabled="busy||!correctionPaths[j.id]" @click="submitCorrection(j)">Queue corrected revision</button></div></div></section>
  <section class="panel"><div class="section-head"><h3>Submit generation</h3><button class="text-button" @click="showSubmit=!showSubmit">{{showSubmit?'Hide form':'Show form'}}</button></div>
  <form v-if="showSubmit" @submit.prevent="submit" class="submit-form">
- <div class="form-grid"><label>Asset / job title<input v-model="form.title" required maxlength="160" placeholder="Character idle, scene concept, ambient cue…"></label><label>Generation type<select v-model="form.kind" @change="kindChanged"><option value="image">Image · FLUX 3</option><option value="video">Video · LTX / H3</option><option value="animation">Registered animation · existing JSON spec</option><option value="music">Music · ACE-Step</option><option value="sfx">Sound FX · AudioGen</option></select></label></div>
+ <div class="form-grid"><label>Asset / job title<input v-model="form.title" required maxlength="160" placeholder="Character idle, scene concept, ambient cue…"></label><label>Generation type<select v-model="form.kind" @change="kindChanged"><option value="image">Image · FLUX 3</option><option value="video">Video · LTX / H3</option><option value="animation">Registered animation · existing JSON spec</option><option value="rig">Rigged animation · CPU clip</option><option value="music">Music · ACE-Step</option><option value="sfx">Sound FX · AudioGen</option></select></label></div>
  <p class="muted small">Project: {{projectName||'Shared studio'}}. Input paths must be absolute or ~/ paths inside the selected project or studio outputs. Submitted files are snapshotted.</p>
  <template v-if="form.kind==='animation'"><button type="button" class="secondary" @click="emit('open-animation-editor')">Create with visual animation editor →</button><label>Animation specification (.json)<input v-model="form.spec_path" required placeholder="~/dev/game/production/animation.json"></label><p class="muted small">Uses the existing animation schema, registered sprite processor and technical QC. No automatic publication.</p></template>
+ <template v-else-if="form.kind==='rig'"><label>Rig motion clip (.json)<input v-model="form.spec_path" required placeholder="~/AIStudio/outputs/rigs/character/right/walk.json"></label><p class="muted small">CPU-only rendering from an authored rig and motion clip. All input files are snapshotted. No video generation or automatic publication.</p></template>
  <template v-else><label>Prompt<textarea v-model="form.prompt" required maxlength="12000" rows="4" placeholder="Describe the desired result…"></textarea></label>
  <template v-if="form.kind==='image'"><div class="form-grid"><label>Aspect<select v-model="form.aspect"><option>1:1s</option><option>9:16s</option><option>16:9s</option></select></label><label>Seed<input v-model.number="form.seed" type="number" min="0" max="2147483647" required></label></div><label>Reference image (optional)<input v-model="form.reference" placeholder="~/AIStudio/outputs/reference.png"></label></template>
  <template v-if="form.kind==='video'"><div class="form-grid"><label>Mode<select v-model="form.mode"><option value="t2v">LTX text to video</option><option value="i2v">LTX image to video</option><option value="keyframe">H3 start/end keyframes</option></select></label><label>Seed<input v-model.number="form.seed" type="number" min="0" max="2147483647" required></label></div>

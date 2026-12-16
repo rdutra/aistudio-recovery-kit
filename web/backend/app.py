@@ -136,6 +136,7 @@ class PipelineSettingsInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     chatgpt_image_enabled: StrictBool
     terra_validation_enabled: StrictBool
+    rigged_animation_enabled: StrictBool | None = None
     version: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 def pipeline_project(project_id):
@@ -380,7 +381,7 @@ def skill(name: str):
 
 
 # Persistent studio queue is separate from the upstream engine queue.
-from studio_jobs import Store, Submit, Reorder, Review, Resume
+from studio_jobs import Store, Submit, Reorder, Review, Resume, Correction
 
 def studio_store():
     return Store(ROOT, STATE)
@@ -410,6 +411,14 @@ def resume_studio_queue(payload: Resume):
 @app.post("/api/queue/{job_id}/cancel")
 def cancel_studio_job(job_id: str):
     return studio_store().cancel(job_id)
+
+@app.get("/api/queue/corrections")
+def list_rig_corrections():
+    return studio_store().corrections()
+
+@app.post("/api/queue/{job_id}/correction", status_code=201)
+def submit_rig_correction(job_id: str, payload: Correction):
+    return studio_store().correct(job_id,payload)
 
 @app.post("/api/queue/{job_id}/retry", status_code=201)
 def retry_studio_job(job_id: str):
@@ -641,6 +650,42 @@ def animation_validate(payload:AnimationEditorInput):
 @app.post("/api/animation-editor/submit",status_code=201)
 def animation_submit(payload:AnimationEditorSubmit):
     return validation_call(editor.submit,studio_store(),payload.project_id,payload.title,payload.spec,payload.digest)
+
+import rig_editor
+class RigEditorInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    project_id:int|None=None
+    source:str=Field(max_length=4096)
+    clip:dict
+    title:str=Field(min_length=1,max_length=160)
+    source_digest:str=Field(pattern="^[0-9a-f]{64}$")
+class RigSavedInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    project_id:int|None=None
+    source:str=Field(max_length=4096)
+    source_digest:str=Field(pattern="^[0-9a-f]{64}$")
+    title:str=Field(min_length=1,max_length=160)
+
+@app.post("/api/rig-editor/queue-saved",status_code=201)
+def rig_queue_saved(payload:RigSavedInput):
+    return validation_call(rig_editor.queue_saved,studio_store(),payload.project_id,payload.source,payload.source_digest,payload.title)
+
+@app.get("/api/rig-editor/reviews")
+def rig_reviews(project_id:int|None=None,status:Literal["review","approved","rejected","superseded","in_progress","all"]="review"):
+    return studio_store().rig_reviews(project_id,status)
+
+@app.get("/api/rig-editor/catalog")
+def rig_catalog(project_id:int|None=None):
+    return validation_call(rig_editor.catalog,studio_store(),project_id)
+@app.get("/api/rig-editor/load")
+def rig_load(path:str=Query(...,max_length=4096),project_id:int|None=None):
+    return validation_call(rig_editor.load,studio_store(),project_id,path)
+@app.post("/api/rig-editor/save")
+def rig_save(payload:RigEditorInput):
+    return validation_call(rig_editor.save,studio_store(),payload.project_id,payload.source,payload.source_digest,payload.clip,payload.title,False)
+@app.post("/api/rig-editor/submit",status_code=201)
+def rig_submit(payload:RigEditorInput):
+    return validation_call(rig_editor.save,studio_store(),payload.project_id,payload.source,payload.source_digest,payload.clip,payload.title,True)
 
 import character_library as library
 @app.get("/api/projects/{project_id}/library")

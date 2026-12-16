@@ -132,13 +132,17 @@ If a legacy interrupted render was never imported, it requires explicit
 source reconciliation before it can enter the queue. Never regenerate
 merely because the source status is stale.
 
+### Rigged character animation policy
+
+Pipeline settings provides a per-project Rigged character animations switch. It routes new character video generation and corrections into the Rig authoring backlog instead of submitting LTX/H3. It does not automatically build a rig, generate missing motion clips, or publish an asset. Existing approvals, static pose jobs and CPU review/recovery remain available. Explicit standalone cinematic jobs are separate. Turning the switch off restores video routing, subject to existing queue history and holds.
+
 ### Cancellation and safety
 
 One studio worker holds an exclusive worker lock and shared dispatch
 lease. It checks the shared GPU lock, external source state, Phosphene
 telemetry, memory pressure, disk space and ACE-Step status before claiming
 a job. The resource gate currently requires valid Phosphene telemetry
-even for audio. The queue waits at a disabled/unavailable head job;
+even for audio. Normal OS memory pressure permits dispatch below 95% used RAM; warning or missing pressure-level telemetry retains the 90% ceiling. Critical pressure always blocks dispatch. The queue waits at a disabled/unavailable head job;
 move it down or resolve the blocker, rather than bypassing the gate.
 
 Cancel is immediate for queued work. Direct active Phosphene jobs
@@ -391,3 +395,31 @@ source profile hashes into ten current character records, four historical
 revisions and the illustrated style profile, with 29 approved standing
 references and nine explicitly provisional endpoints in current revisions.
 That local data is not included in a portable clone.
+
+### CPU rig rendering
+
+Submit **Rigged animation · CPU clip** in the queue using an authored clip JSON. All rig assets, palette, reference and endpoint files are copied into immutable inputs. CPU dispatch checks native macOS memory pressure and the shared dispatch lease; it does not require Phosphene to be running. The renderer must pass technical QC before digest-bound owner review. No automatic game publication or video fallback.
+
+In a registered project manifest with rigged animation enabled, an explicit `rig_clips` mapping keyed by production job ID can route a Rig authoring task to a CPU candidate. Each mapping contains `clip_path` (inside studio outputs), `direction`, `from_pose`, and `to_pose`. Character, action, endpoints and loop intent must match. The full dependency fingerprint identifies the candidate; incompatible/missing clips remain in authoring. The rig candidate uses the Studio review ledger, and source production approval/game binding remain separate explicit actions. Do not map an older rig or a loop to a job requiring a different pose/family.
+
+### Visual rig animation editor
+
+Open `/#rig-editor` to browse authored JSON cutout clips, inspect live articulated artwork and bone hierarchy, edit rotations and permitted translations, scrub/play the timeline, insert/delete keyframes, and save a new clip revision or queue a CPU render. Loop endpoints remain synchronized; existing contact and exact endpoint constraints are preserved. Full render QC and owner review remain mandatory. The editor supports v1.0 rigid cutouts and v1.1 hybrid weighted meshes through the same timeline; toggle Mesh to inspect the deformed triangulation. Mesh topology/weight authoring and full migration of the separate Linda game-specific procedural rig remain separate.
+
+The rig editor includes a **Rendered candidate review** panel with the exact CPU-rendered GIF, contact sheet, atlas and endpoints. It uses the Studio queue's existing digest-bound review endpoint; technical PASS is required for approval. Review is available while the queue is paused. Shared studio scope lists all rig attempts; a selected project filters the panel to that project. Approval does not publish assets.
+
+Existing game-authored rig atlases may be registered through the local CLI helper `rig_atlas_import.register`. They are explicitly read-only baked-atlas baselines, not editable v1.1 skeletal conversions. Original frame order (including reversed playback), FPS, hashes, and scope are recorded; atlas-level QC does not imply skeletal QC. Historical approval imports identify their source authority, rather than recording a new owner decision. Pending imported candidates use the same digest-bound approval UI. Rejected imports cannot be retried as generation jobs.
+
+Rig review displays game-scale playback when the authored clip includes a motion-quality contract. The rig editor supports discrete bone visibility for facial attachments on schema 1.1 clips. Owner approval remains mandatory.
+
+The Rig Animation Editor review panel opens in **Awaiting review** by default. Status filters show scoped counts and allow browsing approved, rejected, superseded, in-progress and all rig attempts. After a decision, the next pending candidate is selected automatically. The dedicated rig review listing is independent of the general queue's 200-attempt history window.
+
+The Rig Animation Editor separates **Rendered candidate review** (owner decisions) from **Animation authoring**. The authored catalog groups clip IDs by character/direction/motion family and defaults to latest saved revision by modification time, not latest approved or published revision. Historical versions and the synthetic test clip can be included explicitly. Character, direction and lifecycle filters distinguish needs rendering, rendered but not registered, queued/rendering, needs review, needs correction, approved and superseded. Ledger status is matched against the clip/rig and dependency content, including immutable job snapshots with rewritten paths. Standalone render manifests with matching source hashes are not considered owner approvals. New edits still use Save & queue render; no catalog view publishes assets.
+
+### Everyday animation workspace
+The main navigation now groups Dashboard, Characters, Animations, Assets and Jobs. Configuration, video authoring, legacy review, coverage and engine tools are under Advanced tools. The Animations workspace provides:
+- Library: current editable motion families, reference thumbnails, character/direction/status/search filters, rejection notes, explicit older revisions and test clips.
+- Create & edit: choose a character, direction and an existing motion to reuse as a starting point; edit keyframes, save drafts, or render for review. Video authoring remains available as an alternative. This is template-based authoring, not automatic AI motion generation or rig creation.
+- Review: one rig candidate inbox with historical filters. Rejected candidates link back to their matching editable revision where available.
+- Approved exports: explicit Godot media-export preview and confirmation. Export is not gameplay integration and existing approvals are not proof of publication.
+- Game requirements: opens the existing coverage workspace. Global pause/resume is available with explicit confirmation on resume. The library's exact-draft render action verifies the source digest and avoids duplicate attempts. Unsaved rig edits survive library refresh/tab changes; leaving the editor, switching project or loading another clip requires confirmation.

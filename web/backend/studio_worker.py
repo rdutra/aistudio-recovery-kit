@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import signal
+import sys
 import subprocess
 import time
 from pathlib import Path
@@ -18,6 +19,9 @@ import production_dispatch
 import engine_services
 
 ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/game-animation"))
+from generation_policy import memory_safe
+
 STATE=Path(os.environ.get("AISTUDIO_STATE_DIR",str(ROOT/".studio"))).resolve()
 PH="http://127.0.0.1:8198"
 ACE="http://127.0.0.1:8001"
@@ -62,18 +66,32 @@ def ace_busy(stats):
     return bool(d["queue_size"] or any(jobs.get(k,0) for k in ("queued","running","pending","processing")))
 
 def gate(store,row):
+    if row["kind"]=="animation" and row["project_id"] is not None:
+        from pipeline_settings import read
+        try:rigged=read(store.root,store.state,row["project_id"])["rigged_animation_enabled"]
+        except LookupError:rigged=False
+        except (OSError,ValueError):return "Waiting for project animation policy"
+        if rigged:return "Rigged animation mode: cancel or move this older video animation job"
     if not engine_services.enabled(store,row["kind"]):return "Engine disabled; enable it in Tools or move another job to the front"
     external=dispatch_hold(store.state)
     if external:return external
     if shutil.disk_usage(store.root).free<30*2**30:return "Disk reserve below 30 GiB"
     if not scheduler_free(store.root):return "Waiting for the shared GPU scheduler"
+    if row["kind"]=="rig":
+        params=json.loads(row["params"])
+        if params.get("source"):
+            try:plan=production_dispatch.rig_plan(store,production_dispatch.config(store.state,params["source"]),params["job_id"])
+            except (OSError,ValueError,KeyError,TypeError,StopIteration):return "Waiting for valid production rig mapping"
+            if not plan or plan["fingerprint"]!=params["fingerprint"]:return "Rig mapping changed; waiting for queue reconciliation"
+        try:level=int(subprocess.check_output(["/usr/sbin/sysctl","-n","kern.memorystatus_vm_pressure_level"],text=True,timeout=3).strip())
+        except (OSError,ValueError,subprocess.SubprocessError):return "Waiting for native memory pressure telemetry"
+        return None if level==1 else "Waiting for normal native memory pressure"
     state=ph_state()
     if not isinstance(state,dict):return "Waiting for Phosphene telemetry (required to confirm GPU safety)"
     gpu=state.get("gpu") or {};mem=state.get("memory") or {}
     if state.get("paused"):return "Phosphene is paused; resume the engine separately"
     if state.get("current") or state.get("queue") or gpu.get("busy"):return "Waiting for existing Phosphene work"
-    pct=mem.get("pressure_pct")
-    if not isinstance(pct,(int,float)) or not 0<=pct<90 or (mem.get("pressure_level") or 0)>=4:return "Waiting for safe unified memory telemetry"
+    if not memory_safe(mem):return "Waiting for safe unified memory telemetry"
     # ACE may be offline; refuse to run music if unavailable. Other clients
     # retain their own checks, and all managed work shares the scheduler.
     a=ace_state()
@@ -96,6 +114,7 @@ def build_command(store,row,out):
     def scheduler(py,cmd):return [py,str(tools/"gpu-job-scheduler/gpu_job_scheduler.py"),"--wait-timeout","0","--",*cmd]
     py=python("phosphene-client")
     if kind=="production":return production_dispatch.command(store,row,out),env
+    if kind=="rig":return [python("sprite-processor"),str(tools/"rig-animation/render_rig_animation.py"),p["clip_path"],"--output-root",str(out)],env
     if kind=="image":
         (out/"prompt.txt").write_text(p["prompt"])
         cmd=[py,str(tools/"phosphene-client/phosphene_image_client.py"),"--prompt-file",str(out/"prompt.txt"),"--output",str(out/"candidate.png"),"--seed",str(p["seed"]),"--aspect",p["aspect"],"--preset","flux3_distilled_q4"]
@@ -165,6 +184,11 @@ def safe_result(store,row,out,code):
     media=[a for a in items if Path(a["path"]).suffix.lower() in MEDIA]
     if not media:store.finish(j,"failed","Generator exited without media");return
     qa=None
+    if kind=="rig":
+        reports=list(out.rglob("qc_report.json"))
+        if len(reports)!=1:store.finish(j,"failed","Missing or ambiguous rig QC report");return
+        qa=json.loads(reports[0].read_text()).get("technical_status")
+        if qa!="PASS":store.finish(j,"failed","Rig QC did not pass",items,digest,qa or "BLOCKED");return
     if kind=="animation":
         reports=list(out.rglob("generation-manifest.json"))
         if len(reports)!=1:store.finish(j,"failed","Missing or ambiguous animation generation manifest");return

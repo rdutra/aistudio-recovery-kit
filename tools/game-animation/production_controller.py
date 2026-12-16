@@ -19,6 +19,7 @@ import motion_preflight as local_qc
 import chatgpt_pose
 import validation_gate as gate
 import production_queue_controls as studio_control
+from animation_backend import require_video_allowed
 from generation_policy import resolve_policy,exhausted,check_resources,ResourceHold,ResourceWait
 from production_project import ProjectConfig,migrate_reference,StrategyRegistry
 
@@ -197,6 +198,7 @@ class ProductionController:
  def generate(self,s,j):
   if self.is_deferred(j):raise RuntimeError('Deferred asset; explicit reactivation required')
   if self.stop_requested():raise RuntimeError('Stop requested; no new generation')
+  require_video_allowed(self.manifest)
   s=self.queue_spec(s,j);engine=s['generation']['engine'];counter=engine+'_attempts'
   if exhausted(self.state.get(counter,0),self.state['policy']['max_new_'+engine]):raise RuntimeError(engine.upper()+' optional budget exhausted')
   self.resource_preflight()

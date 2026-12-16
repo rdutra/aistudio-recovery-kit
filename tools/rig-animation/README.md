@@ -1,4 +1,4 @@
-# Deterministic 2D cutout animation (v1.0)
+# Unified deterministic 2D rig animation (v1.1)
 
 Use this CPU-only backend for simplified flat-shaded, vector-like or modular characters. It complements, rather than replaces, the Phosphene video-to-sprite backend in `../game-animation/`. It never invokes a model, GPU scheduler, network service or publishing operation.
 
@@ -92,4 +92,23 @@ The synthetic example is a technical fixture, not an actual walk asset.
 
 New immutable revision: `outputs/rig-animations/<character>/<clip>/<revision>/`. Contains fixed-size row-major RGBA/chroma sheets, first/last PNGs, GIF preview, dark contact sheet, input snapshots and SHA256s, manifest and QC report. RGBA is the production import candidate; chroma and GIF are diagnostics. Exit 0 means technical checks passed (or dry run), 1 means technical failure with diagnostics, 2 means invalid input. Visual status always remains REVIEW_REQUIRED; production approval always false. A blocked gait must not be published. Check silhouette, hidden-part art, feet, motion, depth and handoffs manually, then test in the target Godot scene. No direct Godot import or Skeleton2D export exists yet. Runtime can use the same AnimatedSprite2D atlas contract as the video pipeline.
 
-Known limits: fixed layer order per rig, no perspective deformation, mesh skinning, IK, automatic rig extraction, angle easing, pose-dependent sprite variants or animation retargeting yet. Author separate rigs/poses or use the other backend for these cases. This version is a renderer and validator, not a library of approved production animations.
+Known limits: fixed layer order per rig, no perspective deformation, generic IK solver, automatic rig extraction, angle easing, pose-dependent sprite variants or animation retargeting yet. Author separate rigs/poses or use the other backend for these cases. This version is a renderer and validator, not a library of approved production animations.
+
+## Unified mesh attachments (schema 1.1)
+
+Existing v1.0 rigs and clips are accepted unchanged. A v1.1 rig uses the same bones, canvas, anchor, part order and clip keyframes. Each part may optionally contain a mesh; rigid attachments omit it. A mesh stores image-space vertices and normalized weights to up to four existing bones, plus indexed triangles. Vertex coordinates are measured from the source PNG top-left. Bind-space is calculated from the part pivot and the skeleton's authored rest pose. At playback, each vertex is transformed by the weighted pose-to-bind bone matrices. Example:
+
+```json
+{"id":"sleeve","bone":"upperarm","image":"sleeve.png","pivot":[20,10],"z":3,"mesh":{"vertices":[{"xy":[0,0],"weights":{"upperarm":1}},{"xy":[40,0],"weights":{"upperarm":1}},{"xy":[0,100],"weights":{"forearm":0.75,"upperarm":0.25}},{"xy":[40,100],"weights":{"forearm":1}}],"triangles":[[0,1,2],[1,3,2]]}}
+```
+
+The renderer rejects invalid normalized weights, invalid/degenerate/duplicate triangles, missing rest-pose pixel coverage, and posed triangle foldover or out-of-canvas vertices. Nearest-neighbor texture sampling preserves binary alpha and palette constraints. It does not yet prove global self-intersection absence, natural motion, or seam quality. Visual review remains mandatory. Browser canvas previews share the weighted bone math; final CPU render is authoritative (browser triangle edge rasterization may differ). Mesh editing/weight painting, generic IK, native Godot mesh resource export and full migration of the game-specific Linda animations are separate.
+
+A non-production Linda r005 standing-right gesture candidate can be created using `examples/import_linda_weighted.py`. This reuses the game generator's segmentation and smooth joint weights, but does not execute its top-level generator or change game assets. Existing game animation approvals are not transferred.
+
+### Layered character motion and quality contracts
+Schema 1.1 poses can set a bone's `visible` boolean, sampled discretely at keyframes and inherited by child bones. This supports facial replacement sprites; original v1.0 clips are unchanged. The optional clip `motion_quality` contract checks peak changed pixels at an authored display scale, protected pixel rectangles, minimum joint excursions and visible/hidden frame counts. These are character/action-specific diagnostic thresholds, not proof of natural motion. A repeating dark-background game-scale GIF is emitted for review. The receptionist layered r003 example follows Linda's isolated upper-arm/forearm/wrist skinning structure, separates torso/head and facial artwork, and locks hip/leg pixels. Preserve owner review before publication.
+
+## Mandatory articulated-character mesh standard
+
+Use Linda as the visual benchmark. Author continuous weighted meshes across elbows, knees, wrists and ankles for articulated characters. Rigid cutout limb chains are legacy and must not be submitted as new animation work. Preserve historical revisions. Validate normalized weights, mesh folding, detached silhouette pixels, palette, contacts and playback before owner review. Rigid props and non-articulating layers remain permitted. Technical PASS is not visual approval.

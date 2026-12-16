@@ -60,11 +60,13 @@ class SfxParams(Prompt):
     duration:float=Field(default=5,ge=.5,le=15)
 class AnimationParams(Params):
     spec_path:str=Field(min_length=1,max_length=4096)
-TYPES={"image":ImageParams,"video":VideoParams,"music":MusicParams,"sfx":SfxParams,"animation":AnimationParams}
+class RigParams(Params):
+    clip_path:str=Field(min_length=1,max_length=4096)
+TYPES={"rig":RigParams,"image":ImageParams,"video":VideoParams,"music":MusicParams,"sfx":SfxParams,"animation":AnimationParams}
 
 class Submit(Params):
     title:str=Field(min_length=1,max_length=160)
-    kind:Literal["image","video","animation","music","sfx"]
+    kind:Literal["image","video","animation","rig","music","sfx"]
     project_id:int|None=None
     params:dict
 class Reorder(Params):
@@ -73,6 +75,9 @@ class Review(Params):
     decision:Literal["approve","reject"]
     artifact_digest:str=Field(pattern="^[0-9a-f]{64}$")
     notes:str=Field(default="",max_length=4000)
+class Correction(Params):
+    clip_path:str=Field(min_length=1,max_length=4096)
+
 class Resume(Params):
     reconciled:bool=False
 
@@ -139,6 +144,23 @@ class Store:
             rows=c.execute("SELECT * FROM studio_jobs WHERE status IN ('queued','running','cancel_requested') ORDER BY CASE WHEN status='queued' THEN 1 ELSE 0 END, position,created_at").fetchall()
             rest=c.execute("SELECT * FROM studio_jobs WHERE status NOT IN ('queued','running','cancel_requested') ORDER BY updated_at DESC LIMIT 200").fetchall()
             return {"queue":q,"jobs":[self.public(r) for r in [*rows,*rest]]}
+    def rig_reviews(self,project_id=None,status="review"):
+        """Scope first; do not lose pending reviews behind generic history limits."""
+        filters={"review":("review",),"approved":("approved",),"rejected":("rejected",),"superseded":("superseded",),"in_progress":("queued","running","cancel_requested")}
+        if status not in (*filters,"all"):invalid("Invalid rig review filter")
+        where="kind IN ('rig','rig_import')"
+        args=[]
+        if project_id is not None:
+            where+=" AND project_id=?";args.append(project_id)
+        with self.tx() as c:
+            q=dict(c.execute("SELECT * FROM studio_queue WHERE id=1").fetchone())
+            raw={r["status"]:r["n"] for r in c.execute("SELECT status,COUNT(*) AS n FROM studio_jobs WHERE "+where+" GROUP BY status",args)}
+            counts={k:sum(raw.get(v,0) for v in values) for k,values in filters.items()}
+            counts["all"]=sum(raw.values())
+            if status!="all":
+                values=filters[status];where+=" AND status IN ("+",".join("?" for _ in values)+")";args.extend(values)
+            rows=c.execute("SELECT * FROM studio_jobs WHERE "+where+" ORDER BY updated_at DESC,id DESC",args).fetchall()
+            return {"queue":q,"jobs":[self.public(r) for r in rows],"counts":counts}
     def allowed_roots(self,c,project_id):
         roots=[(self.root/"outputs").resolve()]
         project=None
@@ -169,9 +191,23 @@ class Store:
             files.append({"name":p.name,"path":str(dest),"sha256":sha(dest)})
             copied[p]=str(dest);return str(dest)
         try:
-            for k in ("spec_path","reference","image","start_image","end_image"):
+            for k in ("clip_path","spec_path","reference","image","start_image","end_image"):
                 if params.get(k) and not Path(params[k]).expanduser().is_absolute():invalid("Use absolute input paths or ~/...")
-            if kind=="animation":
+            if kind=="rig":
+                from rig_inputs import bundle,require_continuous_limbs
+                clip,rig,clip_path,rig_path,dependencies=bundle(params["clip_path"],roots)
+                require_continuous_limbs(rig)
+                for part in rig["parts"]:part["image"]=copy(part["image"],rig_path.parent,IMAGE)
+                rig["palette"]=copy(rig["palette"],rig_path.parent,{".json"},1024**2)
+                rig["references"]=[copy(x,rig_path.parent,IMAGE) for x in rig["references"]]
+                for k in ("previous_endpoint","expected_endpoint"):
+                    if clip.get(k):clip[k]=copy(clip[k],clip_path.parent,IMAGE)
+                for name,data in (("rig.json",rig),("clip.json",clip)):
+                    dest=folder/name
+                    if name=="clip.json":data["rig"]=str(folder/"rig.json")
+                    dest.write_text(encode(data));files.append({"name":name,"path":str(dest),"sha256":sha(dest)})
+                params["clip_path"]=str(folder/"clip.json")
+            elif kind=="animation":
                 spec_path=checked(params["spec_path"],Path.home(),{".json"},1024**2)
                 spec=json.loads(spec_path.read_text())
                 if not isinstance(spec,dict): invalid("Animation specification must be an object")
@@ -219,6 +255,12 @@ class Store:
         j=uuid.uuid4().hex
         with self.tx() as c:
             roots,project=self.allowed_roots(c,p.project_id)
+            if p.kind=="animation" and p.project_id is not None:
+                from pipeline_settings import read
+                try:rigged=read(self.root,self.state,p.project_id)["rigged_animation_enabled"]
+                except LookupError:rigged=False
+                except (OSError,ValueError):conflict("Project animation policy unavailable; reload settings")
+                if rigged:conflict("Project uses rigged character animation; author a rigged candidate instead of submitting video animation")
             if c.execute("SELECT COUNT(*) FROM studio_jobs WHERE status='queued'").fetchone()[0]>=1000:conflict("Queue is full")
             params,inputs=self.snapshot(j,p.kind,params,roots,c,project)
             t=now()
@@ -254,9 +296,43 @@ class Store:
             c.execute("UPDATE studio_jobs SET status=?,message=?,updated_at=?,finished_at=? WHERE id=?",("cancelled" if queued else "cancel_requested","Cancelled before execution" if queued else "Waiting for engine to stop or drain",now(),now() if queued else None,j))
             self.event(c,j,"cancelled" if queued else "cancel_requested")
             return self.public(self.row(c,j))
+    def corrections(self):
+        with self.tx() as c:
+            rows=c.execute("""SELECT r.* FROM studio_jobs r WHERE r.kind='rig' AND r.status='rejected'
+                AND NOT EXISTS (SELECT 1 FROM studio_jobs n WHERE n.lineage=r.lineage AND n.attempt>r.attempt)
+                ORDER BY r.reviewed_at,r.id""").fetchall()
+            return [self.public(r) for r in rows]
+    def correct(self,j,p):
+        with self.tx() as c:
+            r=self.row(c,j)
+            if r["kind"]!="rig" or r["status"]!="rejected":conflict("Select a rejected rig")
+            if c.execute("SELECT 1 FROM studio_jobs WHERE lineage=? AND attempt>?",(r["lineage"],r["attempt"])).fetchone():conflict("A newer attempt exists")
+            roots,project=self.allowed_roots(c,r["project_id"])
+            new=uuid.uuid4().hex
+            params,inputs=self.snapshot(new,"rig",{"clip_path":p.clip_path},roots,c,project)
+            try:
+                # Normalize snapshot-local paths before comparing content.
+                def signature(items):
+                    paths={x["path"]:x["name"] for x in items}
+                    def normalize(v):
+                        if isinstance(v,dict):return {k:normalize(x) for k,x in v.items()}
+                        if isinstance(v,list):return [normalize(x) for x in v]
+                        return paths.get(v,v) if isinstance(v,str) else v
+                    return sorted((x["name"],encode(normalize(json.loads(Path(x["path"]).read_text()))) if x["name"] in ("rig.json","clip.json") else x["sha256"]) for x in items)
+                if signature(inputs)==signature(json.loads(r["inputs"])):conflict("Correction must change rig or motion inputs")
+                t=now()
+                c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,parent_id,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",(new,r["lineage"],r["attempt"]+1,j,r["project_id"],r["project_name"],r["title"],"rig",encode(params),encode(inputs),self.next_position(c),t,t))
+                self.event(c,new,"correction_submitted",r["review_notes"] or "")
+                return self.public(self.row(c,new))
+            except BaseException:
+                shutil.rmtree(self.state/"job-inputs"/new,ignore_errors=True)
+                raise
     def retry(self,j):
         with self.tx() as c:
             r=self.row(c,j)
+            if r["kind"]=="rig" and r["status"]=="rejected":conflict("Author a correction and submit it through the correction queue")
+            if r["kind"]=="rig_import":conflict("Imported atlas is read-only; author a new rig revision instead")
             if r["status"] not in ("failed","cancelled","rejected","interrupted","blocked"):conflict("Only failed, cancelled, rejected or interrupted attempts may be retried")
             if c.execute("SELECT 1 FROM studio_jobs WHERE lineage=? AND status IN ('queued','running','cancel_requested','review')",(r["lineage"],)).fetchone():conflict("An active attempt already exists")
             if c.execute("SELECT MAX(attempt) FROM studio_jobs WHERE lineage=?",(r["lineage"],)).fetchone()[0]!=r["attempt"]:conflict("Retry the latest attempt")

@@ -148,6 +148,13 @@ class QueueTests(unittest.TestCase):
             worker.run_attempt(self.store,row,lock.fileno())
         self.assertEqual(self.store.get(j)["status"],"review")
         self.assertTrue((out/"attempt.log").is_file())
+    def test_worker_relaxed_memory_gate(self):
+        j=self.submit()["id"];self.post("/resume");row=self.store.peek()
+        with patch.object(worker,"scheduler_free",return_value=True),patch.object(worker,"dispatch_hold",return_value=None),patch.object(worker,"ace_state",return_value=None),patch.object(worker.shutil,"disk_usage",return_value=type("Disk",(),{"free":100*2**30})()),patch.object(worker,"ph_state") as probe:
+            for pct,level,allowed in [(94,1,True),(95,1,False),(90,2,False),(70,3,False),(70,4,False)]:
+                probe.return_value={"memory":{"pressure_pct":pct,"pressure_level":level}}
+                self.assertEqual(worker.gate(self.store,row) is None,allowed)
+
     def test_worker_gate_waits_for_other_work(self):
         j=self.submit()["id"];self.post("/resume");row=self.store.peek()
         with patch.object(worker,"scheduler_free",return_value=False),patch.object(worker,"ph_state") as probe:

@@ -33,6 +33,8 @@ launch competing work or bypass locks. Read-only diagnostics remain available.
 
 ## Choose the backend before generating
 
+For registered production projects, read the current Pipeline settings (GET /api/projects/{id}/pipeline-settings). When rigged_animation_enabled is true, author character motion using approved layered rigs and authored clips (the current Linda r005 project-specific rig workflow or the CPU rig renderer as appropriate). Do not submit LTX/H3 character motion or automatic video corrections as a workaround. Keep missing rigs/poses in the Rig authoring backlog until a reviewed candidate exists. Do not reuse historical rigs for a newer design revision. Static pose art, cinematics, CPU validation and existing approvals are separate.
+
 For full-frame illustrated characters, prefer Phosphene H3 keyframes for locomotion and expressive acting when the live engine supports the required preset. Use CPU cutout rigs where appropriate for explicitly modular or mechanical motion. Select the backend based on the project's art direction and motion requirements. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve immutable revisions. Use High for final-quality review subject to live capability and memory; no generation is production-approved without playback review.
 
 ## Video backend (complex acting and appropriate artwork)
@@ -103,3 +105,7 @@ tools/sprite-processor/.venv/bin/python tools/vision-validator/review_animation_
 ```
 
 Use `--pose` for pose candidate folders and `--prepare-only` to assemble the request without cloud inference. Set `AISTUDIO_ART_PROFILE` for autonomous generation when the project supplies a profile. Terra runs remotely through authenticated Codex CLI, separately from local technical QA. Send only scoped reference and candidate evidence. Retain reports and hashes. Unavailable or inconclusive review remains REVIEW_REQUIRED; never silently skip a required project review. Continuous playback and in-engine handoffs require human review. See the project's own production instructions for its approval policy.
+
+## Mandatory articulated-character mesh standard
+
+Use Linda as the visual benchmark. Author continuous weighted meshes across elbows, knees, wrists and ankles for articulated characters. Rigid cutout limb chains are legacy and must not be submitted as new animation work. Preserve historical revisions. Validate normalized weights, mesh folding, detached silhouette pixels, palette, contacts and playback before owner review. Rigid props and non-articulating layers remain permitted. Technical PASS is not visual approval.
