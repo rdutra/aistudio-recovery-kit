@@ -27,7 +27,9 @@ def validate(mesh,bones,shape):
 def deform(mesh,bind,world,attachment):
     xy,weights,triangles=mesh
     src=np.column_stack((xy,np.ones(len(xy))))
-    rest=(attachment@src.T).T
+    # Evaluate the affine transform directly. Some macOS BLAS builds report
+    # spurious floating-point flags for this small matrix multiplication.
+    rest=np.column_stack([attachment[i,0]*src[:,0]+attachment[i,1]*src[:,1]+attachment[i,2] for i in range(3)])
     matrices={k:world[k]@np.linalg.inv(bind[k]) for k in world}
     dst=np.array([sum(w*(matrices[k]@v)[:2] for k,w in ws.items()) for v,ws in zip(rest,weights)])
     return dst

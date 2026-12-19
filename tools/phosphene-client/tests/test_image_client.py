@@ -21,6 +21,8 @@ class ImageClientTests(unittest.TestCase):
             client.wait.return_value={"status":"done","params":{"engine":"flux3","engine_override":image_client.PRESET},"output_path":str(server)}
             client.request.return_value=data
             self.assertEqual(image_client.generate(None,"test",out,41,client=client),out.resolve())
+            submitted=client.json.call_args_list[1].args[1]
+            self.assertEqual(submitted["download_ok"],"1")
             self.assertEqual(out.read_bytes(),data)
             self.assertEqual(json.loads(out.with_suffix(".json").read_text())["seed"],41)
             self.assertEqual(json.loads((out.parent/"phosphene-job.json").read_text())["job_id"],"job-test")

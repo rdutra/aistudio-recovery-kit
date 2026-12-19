@@ -22,16 +22,16 @@ def catalog(store,project_id):
     items=[];scopes=list(roots(store,project_id).values());scanned=0;seen=set()
     # Use the complete rig ledger, not the general queue's history limit.
     with store.tx() as c:
-        sql="SELECT id,status,params,review_notes FROM studio_jobs WHERE kind='rig'"
+        sql="SELECT j.id,j.status,j.params,j.review_notes,a.job_id AS archived FROM studio_jobs j LEFT JOIN studio_job_archives a ON a.job_id=j.id WHERE j.kind='rig'"
         args=[]
-        if project_id is not None:sql+=" AND project_id=?";args.append(project_id)
-        jobs=c.execute(sql+" ORDER BY updated_at DESC,id DESC",args).fetchall()
+        if project_id is not None:sql+=" AND j.project_id=?";args.append(project_id)
+        jobs=c.execute(sql+" ORDER BY (a.job_id IS NOT NULL),j.updated_at DESC,j.id DESC",args).fetchall()
     by_content={}
     for j in jobs:
         try:
             folder=store.state/"job-inputs"/j["id"]
             clip,rig,cp,rp,_=bundle(json.loads(j["params"])["clip_path"],[folder])
-            by_content.setdefault(content_key(clip,rig,cp,rp),(j["status"],j["id"],j["review_notes"]))
+            by_content.setdefault(content_key(clip,rig,cp,rp),(j["status"],j["id"],j["review_notes"],bool(j["archived"])))
         except (OSError,ValueError,TypeError,KeyError):continue
     # Existing standalone renders may predate the queue. Only recognize exact
     # source hashes, never infer approval from a technical PASS.
@@ -61,7 +61,8 @@ def catalog(store,project_id):
                     seen.add(cp)
                     state="needs_rendering";job_id=None;review_notes=None
                     match=by_content.get(content_key(clip,rig,cp,rp))
-                    if match:state,job_id,review_notes=match
+                    if match and match[3]:continue
+                    if match:state,job_id,review_notes,_=match
                     else:
                         hashes={str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in deps}
                         for m,inputs in renders.get(str(cp),[]):

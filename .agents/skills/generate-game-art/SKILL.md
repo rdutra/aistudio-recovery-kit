@@ -42,6 +42,9 @@ tools/phosphene-client/.venv/bin/python tools/gpu-job-scheduler/gpu_job_schedule
   --preset flux3_distilled_q4 --aspect 9:16s --seed 41
 ```
 
+For a registered project, add `--project-id ID` to apply its saved Studio art direction.
+Prefer the managed queue for production jobs.
+
 Add `--reference /absolute/path/to/reviewed.png` for reference-conditioned
 art; omit it for text-to-image. Use a fresh output directory for every job.
 Add `--dry-run` to inspect the request and live capability without submitting.

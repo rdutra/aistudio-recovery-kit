@@ -112,3 +112,41 @@ Schema 1.1 poses can set a bone's `visible` boolean, sampled discretely at keyfr
 ## Mandatory articulated-character mesh standard
 
 Use Linda as the visual benchmark. Author continuous weighted meshes across elbows, knees, wrists and ankles for articulated characters. Rigid cutout limb chains are legacy and must not be submitted as new animation work. Preserve historical revisions. Validate normalized weights, mesh folding, detached silhouette pixels, palette, contacts and playback before owner review. Rigid props and non-articulating layers remain permitted. Technical PASS is not visual approval.
+
+
+## Automatic front rig proposals
+
+In **Production wizard**, select an approved front-facing image or import an existing flat image,
+choose **Rigged animation**, and prepare the automatic rig. Adjust the
+proposed joint markers and choose trousers or skirt. The builder creates a
+new editable draft with a skeleton, continuous weighted arm and leg meshes,
+a fixed palette, a registered reference and a subtle idle clip. The rig
+editor opens the draft for inspection and rendering.
+
+The extractor supports transparent, green-screen and plain-background images.
+Inspect and correct the foreground mask when needed. Green clothing can be
+removed by the chroma key. The split uses visible pixels and cannot reconstruct
+occluded anatomy or garment surfaces. Inspect joint placement, layer seams,
+motion and identity at gameplay scale. Large poses may need painted
+underlayers or separate views. The draft remains unapproved.
+
+CLI from the studio root
+
+    tools/sprite-processor/.venv/bin/python tools/rig-animation/auto_rig_front.py analyze SOURCE.png
+    tools/sprite-processor/.venv/bin/python tools/rig-animation/auto_rig_front.py build SOURCE.png --output NEW_DIRECTORY --character character_id --garment skirt
+    tools/sprite-processor/.venv/bin/python tools/rig-animation/render_rig_animation.py NEW_DIRECTORY/idle.json --dry-run
+
+Pass --landmarks POINTS.json to use adjusted source-image coordinates.
+
+Pass --mask MASK.png to use a corrected grayscale mask at source resolution. White pixels are kept.
+
+### Occlusion repair
+Flat-image auto-rigs conservatively reconstruct hidden torso pixels where the
+arm overlaps the inferred body contour. This uses existing palette swatches;
+it cannot know the true hidden garment design. In Animations > Create & edit,
+open a saved clip and select **Repair hidden torso artwork**. Suggest pixels,
+sample existing colors, paint or erase at pixel resolution, then save an
+immutable repaired rig revision. Stress-test saved artwork at shoulder and elbow
+limits; inspect for exposed gaps and seams before rendering/visual approval.
+The diagnostic counts enclosed transparent pixels but is not an artistic
+quality gate. Existing reviewed rigs and source images are never modified.

@@ -32,7 +32,12 @@ class Params(BaseModel):
     model_config=ConfigDict(extra="forbid")
 class Prompt(Params):
     prompt:str=Field(min_length=1,max_length=12000)
+ImagePreset=Literal["flux3_base_q4","flux3_distilled_q4"]
+ImageFinish=Literal["project","clean_edges"]
+
 class ImageParams(Prompt):
+    render_finish:ImageFinish|None=None
+    preset:ImagePreset|None=None
     seed:int=Field(default=42,ge=0,le=2147483647)
     aspect:Literal["1:1s","9:16s","16:9s"]="1:1s"
     reference:str|None=Field(default=None,max_length=4096)
@@ -78,6 +83,12 @@ class Review(Params):
 class Correction(Params):
     clip_path:str=Field(min_length=1,max_length=4096)
 
+class ImageCorrection(Params):
+    render_finish:ImageFinish|None=None
+    preset:ImagePreset|None=None
+    prompt:str=Field(min_length=1,max_length=12000)
+    seed:int=Field(ge=0,le=2147483647)
+
 class Resume(Params):
     reconciled:bool=False
 
@@ -104,6 +115,7 @@ class Store:
               review_notes TEXT, reviewed_at TEXT, UNIQUE(lineage,attempt));
             CREATE TABLE IF NOT EXISTS studio_events (
               seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS studio_job_archives (job_id TEXT PRIMARY KEY, archived_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS studio_queue (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL, hold TEXT NOT NULL, heartbeat TEXT, worker_message TEXT NOT NULL);
             INSERT OR IGNORE INTO studio_queue VALUES (1,1,'',NULL,'Worker not started');
             """)
@@ -142,13 +154,35 @@ class Store:
         with self.tx() as c:
             q=dict(c.execute("SELECT * FROM studio_queue WHERE id=1").fetchone())
             rows=c.execute("SELECT * FROM studio_jobs WHERE status IN ('queued','running','cancel_requested') ORDER BY CASE WHEN status='queued' THEN 1 ELSE 0 END, position,created_at").fetchall()
-            rest=c.execute("SELECT * FROM studio_jobs WHERE status NOT IN ('queued','running','cancel_requested') ORDER BY updated_at DESC LIMIT 200").fetchall()
+            rest=c.execute("SELECT * FROM studio_jobs WHERE status NOT IN ('queued','running','cancel_requested') AND id NOT IN (SELECT job_id FROM studio_job_archives) ORDER BY updated_at DESC LIMIT 200").fetchall()
             return {"queue":q,"jobs":[self.public(r) for r in [*rows,*rest]]}
+    def archive_rejected(self):
+        # Preserve records and files because approved descendants can reference them.
+        with self.tx() as c:
+            rows=c.execute("SELECT id FROM studio_jobs WHERE status='rejected' AND id NOT IN (SELECT job_id FROM studio_job_archives)").fetchall()
+            t=now()
+            for r in rows:
+                c.execute("INSERT INTO studio_job_archives VALUES(?,?)",(r["id"],t))
+                self.event(c,r["id"],"archived","Rejected attempt removed from current queues; files and lineage retained.")
+            return {"archived":len(rows)}
+
+    def archived(self):
+        with self.tx() as c:
+            rows=c.execute("SELECT j.*,a.archived_at FROM studio_jobs j JOIN studio_job_archives a ON a.job_id=j.id ORDER BY a.archived_at DESC,j.updated_at DESC").fetchall()
+            return [self.public(r) for r in rows]
+
+    def restore_archived(self,j):
+        with self.tx() as c:
+            self.row(c,j)
+            cur=c.execute("DELETE FROM studio_job_archives WHERE job_id=?",(j,))
+            if cur.rowcount: self.event(c,j,"restored","Rejected attempt returned to current queues.")
+            return {"restored":bool(cur.rowcount)}
+
     def rig_reviews(self,project_id=None,status="review"):
         """Scope first; do not lose pending reviews behind generic history limits."""
         filters={"review":("review",),"approved":("approved",),"rejected":("rejected",),"superseded":("superseded",),"in_progress":("queued","running","cancel_requested")}
         if status not in (*filters,"all"):invalid("Invalid rig review filter")
-        where="kind IN ('rig','rig_import')"
+        where="kind IN ('rig','rig_import') AND id NOT IN (SELECT job_id FROM studio_job_archives)"
         args=[]
         if project_id is not None:
             where+=" AND project_id=?";args.append(project_id)
@@ -178,8 +212,10 @@ class Store:
         def checked(value,base,ext,limit):
             p=Path(value).expanduser()
             p=(base/p if not p.is_absolute() else p).resolve(strict=True)
-            if not p.is_file() or p.suffix.lower() not in ext or not any(p.is_relative_to(r) for r in roots):
-                invalid("Input must be an allowed file inside the project or shared outputs")
+            if not any(p.is_relative_to(r) for r in roots):
+                invalid("Reference is outside the selected project and studio outputs. Import it with Choose local image or select a project file.")
+            if not p.is_file() or p.suffix.lower() not in ext:
+                invalid("Input must be a supported file type")
             if p.stat().st_size>limit: invalid("Input file is too large")
             return p
         def copy(value,base,ext,limit=50*1024**2):
@@ -248,7 +284,7 @@ class Store:
             shutil.rmtree(folder,ignore_errors=True);raise
     def next_position(self,c):
         return c.execute("SELECT COALESCE(MAX(position),0)+1 FROM studio_jobs WHERE status='queued'").fetchone()[0]
-    def submit(self,p):
+    def submit(self,p,correction_of=None):
         try: params=TYPES[p.kind].model_validate(p.params).model_dump()
         except ValidationError as e: invalid(str(e)[:700])
         if not p.title.strip() or ("prompt" in params and not params["prompt"].strip()):invalid("Title and prompt cannot be blank")
@@ -262,11 +298,27 @@ class Store:
                 except (OSError,ValueError):conflict("Project animation policy unavailable; reload settings")
                 if rigged:conflict("Project uses rigged character animation; author a rigged candidate instead of submitting video animation")
             if c.execute("SELECT COUNT(*) FROM studio_jobs WHERE status='queued'").fetchone()[0]>=1000:conflict("Queue is full")
+            parent=None
+            if correction_of:
+                parent=self.row(c,correction_of)
+                if p.kind!="animation" or parent["kind"]!="animation" or parent["status"]!="rejected" or parent["project_id"]!=p.project_id:
+                    conflict("Select a rejected animation in the same project")
+                if c.execute("SELECT 1 FROM studio_jobs WHERE lineage=? AND attempt>?",(parent["lineage"],parent["attempt"])).fetchone():
+                    conflict("A newer attempt exists")
             params,inputs=self.snapshot(j,p.kind,params,roots,c,project)
+            if p.kind=="image":
+                import art_direction
+                try: art_direction.attach(self,c,project,params,inputs,j)
+                except (ValueError,LookupError,OSError) as exc:
+                    shutil.rmtree(self.state/"job-inputs"/j,ignore_errors=True)
+                    invalid("Art direction unavailable: "+str(exc)[:300])
+                params["preset"]=params.get("preset") or ("flux3_base_q4" if params.get("art_direction") else "flux3_distilled_q4")
+                import image_prompt_template
+                image_prompt_template.attach(c,project,params)
             t=now()
-            c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at)
-                      VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",(j,j,1,p.project_id,project["name"] if project else None,p.title.strip(),p.kind,encode(params),encode(inputs),self.next_position(c),t,t))
-            self.event(c,j,"submitted")
+            c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,parent_id,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",(j,parent["lineage"] if parent else j,parent["attempt"]+1 if parent else 1,correction_of,p.project_id,project["name"] if project else None,p.title.strip(),p.kind,encode(params),encode(inputs),self.next_position(c),t,t))
+            self.event(c,j,"correction_submitted" if parent else "submitted",parent["review_notes"] or "" if parent else "")
             return self.public(self.row(c,j))
     def reorder(self,ids):
         with self.tx() as c:
@@ -299,6 +351,7 @@ class Store:
     def corrections(self):
         with self.tx() as c:
             rows=c.execute("""SELECT r.* FROM studio_jobs r WHERE r.kind='rig' AND r.status='rejected'
+                AND r.id NOT IN (SELECT job_id FROM studio_job_archives)
                 AND NOT EXISTS (SELECT 1 FROM studio_jobs n WHERE n.lineage=r.lineage AND n.attempt>r.attempt)
                 ORDER BY r.reviewed_at,r.id""").fetchall()
             return [self.public(r) for r in rows]
@@ -328,6 +381,112 @@ class Store:
             except BaseException:
                 shutil.rmtree(self.state/"job-inputs"/new,ignore_errors=True)
                 raise
+    def wizard_images(self,project_id=None):
+        with self.tx() as c:
+            rows=c.execute("""SELECT * FROM studio_jobs WHERE kind IN ('image','video','rig','animation')
+                AND status IN ('review','approved','rejected','queued','running','failed','interrupted')
+                AND id NOT IN (SELECT job_id FROM studio_job_archives)
+                AND (? IS NULL OR project_id=? OR project_id IS NULL)
+                ORDER BY updated_at DESC LIMIT 200""",(project_id,project_id)).fetchall()
+            return [self.public(r) for r in rows]
+
+    def correct_image(self,j,p):
+        if not p.prompt.strip():invalid("Prompt cannot be blank")
+        with self.tx() as c:
+            r=self.row(c,j)
+            if r["kind"] not in ("image","video") or r["status"]!="rejected":conflict("Select a rejected image or video")
+            if c.execute("SELECT 1 FROM studio_jobs WHERE lineage=? AND attempt>?",(r["lineage"],r["attempt"])).fetchone():conflict("A newer attempt exists")
+            if c.execute("SELECT COUNT(*) FROM studio_jobs WHERE status='queued'").fetchone()[0]>=1000:conflict("Queue is full")
+            params=json.loads(r["params"])
+            roots,project=self.allowed_roots(c,r["project_id"])
+            inputs=json.loads(r["inputs"])
+            input_root=(self.state/"job-inputs").resolve()
+            lineage_ids={x[0] for x in c.execute("SELECT id FROM studio_jobs WHERE lineage=?",(r["lineage"],))}
+            snapshot_folders=set()
+            for key in ("reference","image","start_image","end_image"):
+                value=params.get(key)
+                if not value:continue
+                match=next((x for x in inputs if x["path"]==value),None)
+                path=Path(value)
+                resolved=path.resolve()
+                folder=resolved.parent
+                if (not match or path.is_symlink() or resolved!=path or folder.parent!=input_root
+                    or folder.name not in lineage_ids or not path.is_file() or sha(path)!=match["sha256"]):
+                    conflict("Original reference snapshot is missing or changed")
+                snapshot_folders.add(folder)
+            roots=[*roots,*snapshot_folders]
+            params.pop("art_direction",None)
+            params.pop("prompt_template",None)
+            prompt=p.prompt.strip()
+            seed=p.seed
+            if r["kind"]=="image":
+                import art_direction
+                import secrets
+                direction=art_direction.selection(c,self,project)
+                prompt=art_direction.clean_image_correction(prompt,direction)
+                if not prompt:invalid("Prompt cannot be blank after removing previous corrections")
+                if seed==params.get("seed"):
+                    seed=(seed+1+secrets.randbelow(2147483647)) % 2147483648
+            params.update(prompt=prompt,seed=seed)
+            new=uuid.uuid4().hex
+            params,inputs=self.snapshot(new,r["kind"],params,roots,c,project)
+            if r["kind"]=="image":
+                import art_direction
+                try: art_direction.attach(self,c,project,params,inputs,new)
+                except (ValueError,LookupError,OSError) as exc:
+                    shutil.rmtree(self.state/"job-inputs"/new,ignore_errors=True)
+                    invalid("Art direction unavailable: "+str(exc)[:300])
+                params["preset"]=p.preset or ("flux3_base_q4" if params.get("art_direction") else params.get("preset") or "flux3_distilled_q4")
+                params["render_finish"]=p.render_finish or params.get("render_finish")
+                import image_prompt_template
+                image_prompt_template.attach(c,project,params)
+            t=now()
+            c.execute("""INSERT INTO studio_jobs(id,lineage,attempt,parent_id,project_id,project_name,title,kind,params,inputs,status,position,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",(new,r["lineage"],r["attempt"]+1,j,r["project_id"],r["project_name"],r["title"],r["kind"],encode(params),encode(inputs),self.next_position(c),t,t))
+            self.event(c,new,"image_correction_submitted",r["review_notes"] or "")
+            return self.public(self.row(c,new))
+
+    def animation_correction_draft(self,j):
+        with self.tx() as c:
+            r=self.row(c,j)
+            if r["kind"]!="animation" or r["status"]!="rejected":conflict("Select a rejected registered animation")
+            inputs=json.loads(r["inputs"])
+            folder=(self.state/"job-inputs"/j).resolve()
+            for item in inputs:
+                p=Path(item["path"])
+                if p.is_symlink() or p.resolve().parent!=folder or not p.is_file() or sha(p)!=item["sha256"]:
+                    conflict("Animation input snapshot is missing or changed")
+            spec_path=Path(json.loads(r["params"])["spec_path"])
+            if not any(x["path"]==str(spec_path) for x in inputs):conflict("Animation specification is missing")
+            spec=json.loads(spec_path.read_text())
+            dest=self.root/"outputs"/"wizard-drafts"/uuid.uuid4().hex
+            dest.mkdir(parents=True,exist_ok=False)
+            try:
+                mapping={}
+                for item in inputs:
+                    source=Path(item["path"])
+                    if source==spec_path:continue
+                    target=dest/source.name
+                    shutil.copyfile(source,target)
+                    mapping[str(source)]=str(target)
+                def relocate(value):
+                    if isinstance(value,dict):return {k:relocate(v) for k,v in value.items()}
+                    if isinstance(value,list):return [relocate(v) for v in value]
+                    return mapping.get(value,value) if isinstance(value,str) else value
+                return {"spec":relocate(spec),"project_id":r["project_id"],"title":r["title"],"notes":r["review_notes"] or ""}
+            except BaseException:
+                shutil.rmtree(dest,ignore_errors=True);raise
+
+    def approved_image(self,j):
+        with self.tx() as c:
+            r=self.row(c,j)
+            if r["kind"]!="image" or r["status"]!="approved":conflict("Approve the image before choosing a motion route")
+            items,digest=self.inventory(j)
+            if digest!=r["artifact_digest"]:conflict("Approved image files changed")
+            item=next((x for x in items if x["path"]=="candidate.png"),None)
+            if not item:conflict("Approved candidate PNG is missing")
+            return {"path":str(self.output_dir(j)/item["path"]),"sha256":item["sha256"],"project_id":r["project_id"],"title":r["title"]}
+
     def retry(self,j):
         with self.tx() as c:
             r=self.row(c,j)

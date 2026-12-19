@@ -99,9 +99,9 @@ def validate(store,project_id,spec):
     folder=store.root/"outputs";folder.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".animation-editor-",dir=folder) as tmp:
         return inspect_spec(store,project_id,spec,Path(tmp))[1]
-def submit(store,project_id,title,spec,digest):
+def submit(store,project_id,title,spec,digest,correction_of=None):
     folder=store.root/"outputs";folder.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".animation-editor-",dir=folder) as tmp:
         f,result=inspect_spec(store,project_id,spec,Path(tmp))
         if result["digest"]!=digest:raise ValueError("Specification or reference bytes changed; validate again")
-        return store.submit(Submit(title=title,kind="animation",project_id=project_id,params={"spec_path":str(f)}))
+        return store.submit(Submit(title=title,kind="animation",project_id=project_id,params={"spec_path":str(f)}),correction_of=correction_of)

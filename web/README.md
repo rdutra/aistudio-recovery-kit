@@ -88,14 +88,15 @@ engine availability.
 |---|---|---|
 | Image | Prompt, seed, small aspect, optional reference | FLUX 3 Klein Q4 image |
 | Video | Prompt, LTX text/image-to-video or H3 start/end keyframes, quality, seed | Video candidate |
-| Registered animation | Visual editor or JSON spec matching the existing animation schema | H3/LTX source and registered sprites, technical QC |
+| Registered animation | Video authoring or JSON spec matching the existing animation schema | H3/LTX source and registered sprites, technical QC |
+| Rigged animation | Authored rig/clip JSON or Animations → Create & edit | CPU-rendered weighted rig atlas, playback and technical QC |
 | Music | Prompt, 5–120 s | ACE-Step music |
 | SFX | Prompt, 0.5–15 s | AudioGen WAV |
 
 Provider capabilities constrain the submitted presets. Direct animation
-uses the existing spec and processor; the visual editor is an authoring and
-admission layer, not an automatic Terra loop or CPU cutout-rig submission adapter.
-The standalone tools remain available for those workflows.
+uses the existing spec and processor; the video editor is an authoring and
+admission layer, not an automatic Terra correction loop. CPU rig rendering
+is available separately through the Animations workspace or direct clip submission.
 
 Input files are scoped to the selected project or shared outputs.
 Direct submissions snapshot and hash input files under
@@ -415,6 +416,12 @@ Rig review displays game-scale playback when the authored clip includes a motion
 The Rig Animation Editor review panel opens in **Awaiting review** by default. Status filters show scoped counts and allow browsing approved, rejected, superseded, in-progress and all rig attempts. After a decision, the next pending candidate is selected automatically. The dedicated rig review listing is independent of the general queue's 200-attempt history window.
 
 The Rig Animation Editor separates **Rendered candidate review** (owner decisions) from **Animation authoring**. The authored catalog groups clip IDs by character/direction/motion family and defaults to latest saved revision by modification time, not latest approved or published revision. Historical versions and the synthetic test clip can be included explicitly. Character, direction and lifecycle filters distinguish needs rendering, rendered but not registered, queued/rendering, needs review, needs correction, approved and superseded. Ledger status is matched against the clip/rig and dependency content, including immutable job snapshots with rewritten paths. Standalone render manifests with matching source hashes are not considered owner approvals. New edits still use Save & queue render; no catalog view publishes assets.
+
+For the complete operator procedure from a new image to a validated game asset, see the [character animation workflow](../docs/character-animation-workflow.md).
+
+### Guided animation workflow
+
+Open **Animation guide** in the sidebar for a project-scoped, six-step walkthrough from artwork to playtesting. The guide links existing workspaces and stores checklist progress in the browser. It does not change approval or publication state. See the [full workflow](../docs/character-animation-workflow.md).
 
 ### Everyday animation workspace
 The main navigation now groups Dashboard, Characters, Animations, Assets and Jobs. Configuration, video authoring, legacy review, coverage and engine tools are under Advanced tools. The Animations workspace provides:

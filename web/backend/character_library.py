@@ -42,6 +42,7 @@ class Revision(Strict):
     authority:str=Field(min_length=1,max_length=1800)
     activate:bool=False
 class StyleInput(Revision):
+    reference:FileInput|None=None
     description:str=Field(min_length=1,max_length=4000)
     motion_standard:str=Field(default="",max_length=4000)
     transition_standard:str=Field(default="",max_length=4000)
@@ -98,7 +99,7 @@ def file_ok(store,project,f):
         return p.is_file() and p.stat().st_size<=50*1024**2 and not p.is_symlink() and p.resolve().is_relative_to(snapshot_root(store,project).resolve()) and sha(p)==f["sha256"]
     except (OSError,ValueError,KeyError):return False
 def health(store,project,d):
-    files=([d["palette"]] if d.get("palette") else [])+d.get("poses",[])
+    files=([d["palette"]] if d.get("palette") else [])+([d["reference"]] if d.get("reference") else [])+d.get("poses",[])
     return all(file_ok(store,project,f) for f in files)
 def activate_record(c,store,project,d):
     if not health(store,project,d):raise ValueError("Library reference bytes changed")
@@ -115,7 +116,7 @@ def activate(store,project,p):
         activate_record(c,store,project,d)
     return {"activated":p.revision}
 
-def create(store,project,kind,p):
+def create(store,project,kind,p,expected_current=None):
     from animation_editor import resolve_input,palette_info
     from studio_jobs import IMAGE
     if not p.name.strip() or not p.authority.strip():raise ValueError("Name and decision authority cannot be blank")
@@ -141,6 +142,8 @@ def create(store,project,kind,p):
             info=palette_info(store,project["id"],str(dest))
             info["version"]=info["version"] or "palette-"+d["palette"]["sha256"][:12]
             d["palette"].update(info)
+        if d.get("reference"):
+            copy(d["reference"],"style-reference",IMAGE)
         for i,pose in enumerate(d.get("poses",[])):
             dest=copy(pose,"pose-"+str(i),IMAGE)
             checks.append({"path":str(dest),"registration":pose["registration"]})
@@ -154,6 +157,8 @@ def create(store,project,kind,p):
         try:
             with store.tx() as c:
                 schema(c)
+                if expected_current is not None and current(c,project["root"],kind,p.id)!=expected_current:
+                    raise ValueError("Current character revision changed; refresh and try again")
                 if final.exists() or c.execute("SELECT 1 FROM library_revisions WHERE project_root=? AND kind=? AND id=? AND revision=?",(project["root"],kind,p.id,p.revision)).fetchone():raise ValueError("Revision already exists")
                 if kind=="character" and p.style_id:
                     style=read(c,project["root"],"style",p.style_id,p.style_revision)
@@ -167,6 +172,39 @@ def create(store,project,kind,p):
             if made:shutil.rmtree(final,ignore_errors=True)
             raise
     return {"id":p.id,"revision":p.revision,"digest":digest,"active":p.activate}
+
+class PoseDecision(Strict):
+    revision:str=Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+    pose_id:str=Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    decision:Literal["approve","remove"]
+
+def pose_decision(store,project,character_id,p):
+    import re
+    with store.tx() as c:
+        if current(c,project["root"],"character",character_id)!=p.revision:
+            raise ValueError("Only the current revision can be changed; refresh")
+        d=read(c,project["root"],"character",character_id,p.revision)
+        if d["digest"]!=p.digest or not health(store,project,d):
+            raise ValueError("Character reference changed or failed integrity checks")
+        versions=[r[0] for r in c.execute("SELECT revision FROM library_revisions WHERE project_root=? AND kind='character' AND id=?",(project["root"],character_id))]
+    poses=[{k:v[k] for k in ("id","label","direction","status","evidence","registration","path","sha256")} for v in d["poses"]]
+    target=next((v for v in poses if v["id"]==p.pose_id),None)
+    if not target:raise ValueError("Pose not found")
+    if p.decision=="approve":
+        if target["status"]!="provisional":raise ValueError("Only provisional poses can be approved")
+        target["status"]="approved"
+        target["evidence"]+=" User approved this exact pose in the character library."
+    else:
+        poses.remove(target)
+        if not any(v["status"]=="approved" for v in poses):
+            raise ValueError("Keep at least one approved pose in the current revision")
+    number=max([int(v[1:]) for v in versions if re.fullmatch(r"r[0-9]+",v)]+[0])+1
+    payload={k:d.get(k,"") for k in ("id","name","description","identity_constraints","mirroring","mirror_note","style_id","style_revision")}
+    palette=d.get("palette")
+    payload.update(revision=f"r{number:03}",authority=f"User chose to {p.decision} pose {p.pose_id} from {p.revision}.",poses=poses,activate=True,
+                   palette={k:palette[k] for k in ("path","sha256","maturity","note") if k in palette} if palette else None)
+    return create(store,project,"character",CharacterInput(**payload),expected_current=p.revision)
 
 def catalog(store,project):
     with store.tx() as c:

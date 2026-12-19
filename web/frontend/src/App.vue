@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import StudioQueue from './StudioQueue.vue'
+import ProductionWizard from './ProductionWizard.vue'
 import EngineTools from './EngineTools.vue'
 import ValidationWorkspace from './ValidationWorkspace.vue'
 import CoverageWorkspace from './CoverageWorkspace.vue'
 import AnimationEditor from './AnimationEditor.vue'
 import RigAnimationEditor from './RigAnimationEditor.vue'
+import AnimationGuide from './AnimationGuide.vue'
 import CharacterLibrary from './CharacterLibrary.vue'
 import PipelineSettings from './PipelineSettings.vue'
 type Job = {id?:string;title?:string;status?:string;group:string;engine:Record<string,string>;progress:Record<string,number|string>;has_error:boolean;elapsed_sec?:number}
@@ -16,10 +18,17 @@ type SkillPack={id:string;name:string;description:string;skills:string[]}
 type Asset = {path:string;name:string;kind:string;bytes:number;modified:number;category:string}
 type Skill = {name:string;description:string;linked:boolean;pack:string}
 type AssetDetail = {path:string;reports:{name:string;fields:Record<string,unknown>}[]}
-const nav = [{id:'overview',label:'Dashboard',icon:'◈'},{id:'character-library',label:'Characters',icon:'♙'},{id:'rig-editor',label:'Animations',icon:'♧'},{id:'assets',label:'Assets',icon:'▧'},{id:'queue',label:'Jobs',icon:'⇅'}]
+const nav = [{id:'overview',label:'Dashboard',icon:'◈'},{id:'character-library',label:'Characters',icon:'♙'},{id:'rig-editor',label:'Animations',icon:'♧'},{id:'animation-guide',label:'Animation guide',icon:'➜'},{id:'assets',label:'Assets',icon:'▧'},{id:'wizard',label:'Production wizard',icon:'✦'},{id:'queue',label:'Jobs',icon:'⇅'}]
 const advancedNav=[{id:'projects',label:'Projects',icon:'▱'},{id:'settings',label:'Pipeline settings',icon:'⚙'},{id:'animation-editor',label:'Video authoring',icon:'✎'},{id:'coverage',label:'Animation coverage',icon:'▦'},{id:'validation',label:'Legacy review & diagnostics',icon:'✓'},{id:'tools',label:'Audio tools',icon:'♫'},{id:'jobs',label:'Engine activity',icon:'≋'},{id:'skills',label:'Skills',icon:'⌘'},{id:'system',label:'System',icon:'◉'}]
 const allNav=[...nav,...advancedNav]
 function route(){const id=location.hash.slice(1).split('/')[0];return allNav.some(n=>n.id===id)?id:'overview'}
+type WizardSource={path:string;title:string;sha256:string}
+const wizardSource=ref<WizardSource|null>(null)
+const wizardJob=ref('')
+const rigCorrection=ref('')
+const autoRigPath=ref('')
+const animationDraft=ref<{spec:Record<string,any>;title:string;notes:string;jobId?:string}|null>(null)
+const initialAnimationTab=ref<'library'|'create'|'review'|'publish'>('library')
 const page=ref(route()),status=ref<Status|null>(null),statusError=ref(''),error=ref(''),loading=ref(false)
 const advancedOpen=ref(advancedNav.some(n=>n.id===page.value)),helpOpen=ref(false),rigDirty=ref(false)
 const projects = ref<Project[]>([]), projectId = ref<number|null>(null)
@@ -90,9 +99,20 @@ async function openAsset(a:Asset){
 async function loadSkills(){try{skills.value=await api<Skill[]>('skills')}catch(e){error.value=message(e)}}
 async function openSkill(s:Skill){try{selectedSkill.value=await api('skills/'+encodeURIComponent(s.name))}catch(e){error.value=message(e)}}
 function canLeave(){return !rigDirty.value||confirm('Discard unsaved animation edits? Save a draft first to keep your changes.')}
-function navigate(next:string,fromHash=false){if(next===page.value)return;if(!canLeave()){if(fromHash)history.replaceState(null,'','#'+page.value);return}rigDirty.value=false;error.value='';page.value=next;selectedAsset.value=null;selectedSkill.value=null;if(!fromHash)history.pushState(null,'','#'+next);if(advancedNav.some(n=>n.id===next))advancedOpen.value=true;if(next==='assets')void loadAssets();if(next==='skills')void loadSkills()}
+function navigate(next:string,fromHash=false){if(next===page.value)return;if(!canLeave()){if(fromHash)history.replaceState(null,'','#'+page.value);return}if(next!=='rig-editor')initialAnimationTab.value='library';if(next!=='rig-editor'&&next!=='animation-editor')wizardSource.value=null;if(next!=='rig-editor'){rigCorrection.value='';autoRigPath.value=''};if(next!=='animation-editor')animationDraft.value=null;if(next!=='wizard')wizardJob.value='';rigDirty.value=false;error.value='';page.value=next;selectedAsset.value=null;selectedSkill.value=null;if(!fromHash)history.pushState(null,'','#'+next);if(advancedNav.some(n=>n.id===next))advancedOpen.value=true;if(next==='assets')void loadAssets();if(next==='skills')void loadSkills()}
+function correctImage(id:string){wizardJob.value=id;navigate('wizard')}
+function openAutoRig(path:string){autoRigPath.value=path;initialAnimationTab.value='create';navigate('rig-editor')}
+function correctRig(id:string){rigCorrection.value=id;navigate('rig-editor');initialAnimationTab.value='create'}
+async function correctAnimation(id:string){try{const d=await api<{spec:Record<string,any>;title:string;notes:string;project_id:number|null}>('queue/'+id+'/animation-correction-draft',{method:'POST',body:'{}'});if(d.project_id!==null&&d.project_id!==projectId.value){error.value='Select the job’s project before correcting this animation.';return}animationDraft.value={...d,jobId:id};navigate('animation-editor')}catch(e){error.value=message(e)}}
+function openWizardRoute(route:'video'|'rig',source:WizardSource){wizardSource.value=source;initialAnimationTab.value='create';navigate(route==='video'?'animation-editor':'rig-editor');if(route==='rig')initialAnimationTab.value='create'}
+function guideNavigate(target:string){
+  const tabs:Record<string,'library'|'create'|'review'|'publish'>={'rig-editor':'create','rig-review':'review','rig-publish':'publish'}
+  const dest=tabs[target]?'rig-editor':target==='queue-image'?'queue':target
+  if(tabs[target])initialAnimationTab.value=tabs[target]!
+  navigate(dest)
+}
 function hashChanged(){navigate(route(),true)}
-function selectProject(e:Event){const el=e.target as HTMLSelectElement;const next=el.value===''?null:Number(el.value);if(next===projectId.value)return;if(!canLeave()){el.value=projectId.value===null?'':String(projectId.value);return}rigDirty.value=false;projectId.value=next}
+function selectProject(e:Event){const el=e.target as HTMLSelectElement;const next=el.value===''?null:Number(el.value);if(next===projectId.value)return;if(!canLeave()){el.value=projectId.value===null?'':String(projectId.value);return}rigDirty.value=false;autoRigPath.value='';wizardSource.value=null;wizardJob.value='';projectId.value=next}
 function beforeUnload(e:BeforeUnloadEvent){if(rigDirty.value){e.preventDefault();e.returnValue=''}}
 
 function bytes(n:number){return n>=2**30?(n/2**30).toFixed(2)+' GB':n>=2**20?(n/2**20).toFixed(1)+' MB':(n/1024).toFixed(0)+' KB'}
@@ -147,11 +167,13 @@ onUnmounted(()=>{window.removeEventListener('hashchange',hashChanged);window.rem
       <div v-if="selectedAsset" class="panel preview"><div class="section-head"><h3>{{selectedAsset.name}}</h3><button class="secondary" @click="selectedAsset=null">Close</button></div><p class="path">{{selectedAsset.path}}</p><img v-if="selectedAsset.kind==='image'" :src="mediaURL(selectedAsset)" class="full-preview"><video v-else-if="selectedAsset.kind==='video'" :src="mediaURL(selectedAsset)" controls preload="metadata" class="full-preview"></video><audio v-else :src="mediaURL(selectedAsset)" controls></audio><p class="muted">{{bytes(selectedAsset.bytes)}} · {{new Date(selectedAsset.modified*1000).toLocaleString()}}</p><h3>Adjacent metadata / QC</h3><p v-if="detailLoading" class="muted">Loading reports…</p><p v-else-if="!detail?.reports.length" class="muted">No supported adjacent report found.</p><details v-for="r in detail?.reports||[]" :key="r.name"><summary>{{r.name}}</summary><pre>{{JSON.stringify(r.fields,null,2)}}</pre></details></div>
       <div class="asset-grid"><button v-for="a in assets" :key="a.path" class="asset-card" @click="openAsset(a)"><div class="thumbnail"><img v-if="a.kind==='image'" :src="mediaURL(a)" loading="lazy" alt=""><span v-else class="media-symbol">{{a.kind==='video'?'▷':'♫'}}</span></div><div class="asset-info"><strong>{{a.name}}</strong><small>{{a.category}} · {{bytes(a.bytes)}}</small><span class="asset-path" :title="a.path">{{a.path}}</span></div></button></div><p v-if="!loading&&!assets.length" class="empty">{{!assetDirectoryExists&&selectedProject?'No project asset directory found. Register an asset directory or create assets/ in the repository.':'No matching media files in this scope.'}}</p>
     </div>
+    <ProductionWizard @auto-rig="openAutoRig" @rig-correction="correctRig" @animation-correction="correctAnimation" :initial-job-id="wizardJob" v-else-if="page==='wizard'" :project-id="projectId" :project-name="selectedProject?.name||null" @video="openWizardRoute('video',$event)" @rig="openWizardRoute('rig',$event)" @queue="navigate('queue')" />
+    <AnimationGuide v-else-if="page==='animation-guide'" :project-id="projectId" :project-name="selectedProject?.name||null" @navigate="guideNavigate" />
     <CharacterLibrary v-else-if="page==='character-library'" :project-id="projectId" :project-name="selectedProject?.name||null" @open-editor="navigate('rig-editor')" />
     <CoverageWorkspace v-else-if="page==='coverage'" :project-id="projectId" :project-name="selectedProject?.name||null" />
-    <AnimationEditor v-else-if="page==='animation-editor'" :project-id="projectId" :project-name="selectedProject?.name||null" @open-queue="navigate('queue')" />
-    <RigAnimationEditor v-else-if="page==='rig-editor'" :project-id="projectId" :project-engine="selectedProject?.engine||'generic'" @open-queue="navigate('queue')" @open-video="navigate('animation-editor')" @open-coverage="navigate('coverage')" @open-characters="navigate('character-library')" @dirty="rigDirty=$event" />
-    <StudioQueue v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" @open-animation-editor="navigate('rig-editor')" />
+    <AnimationEditor :correction-draft="animationDraft" v-else-if="page==='animation-editor'" :wizard-source="wizardSource" :project-id="projectId" :project-name="selectedProject?.name||null" @open-queue="navigate('queue')" />
+    <RigAnimationEditor :auto-rig-path="autoRigPath" :correction-job="rigCorrection" v-else-if="page==='rig-editor'" :wizard-source="wizardSource" :project-id="projectId" :project-engine="selectedProject?.engine||'generic'" :initial-tab="initialAnimationTab" @open-queue="navigate('queue')" @open-video="navigate('animation-editor')" @open-coverage="navigate('coverage')" @open-characters="navigate('character-library')" @dirty="rigDirty=$event" />
+    <StudioQueue @correct-image="correctImage" v-else-if="page==='queue'" :project-id="projectId" :project-name="selectedProject?.name||null" :engine-jobs="status?.jobs||[]" :engine-reachable="status?.phosphene.reachable===true&&!statusError" @open-validation="navigate('validation')" @open-animation-editor="navigate('rig-editor')" />
     <EngineTools v-else-if="page==='tools'" :project-id="projectId" :project-name="selectedProject?.name||null" />
     <PipelineSettings v-else-if="page==='settings'" :project-id="projectId" :projects="projects" />
     <ValidationWorkspace v-else-if="page==='validation'" :project-id="projectId" :project-name="selectedProject?.name||null" :project-engine="selectedProject?.engine||'generic'" />

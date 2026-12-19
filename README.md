@@ -16,6 +16,7 @@ explicit Godot publishing and animation coverage reconciliation.
 - [Local API and adapter contract](web/API.md)
 - [Backup, recovery and maintenance](web/OPERATIONS.md)
 - [Registered animation pipeline](tools/game-animation/README.md)
+- [Character animation: image generation to gameplay](docs/character-animation-workflow.md) — end-to-end rig and video production walkthrough
 
 ## Start here
 
@@ -62,7 +63,8 @@ private credentials. Keep the primary checkout at `~/AIStudio`.
 |---|---|---|
 | Image / character pose | FLUX 3 Klein Q4 | Prompt, optional reference, seed, aspect |
 | Video | LTX 2.5 / Hailuo H3 | T2V, I2V or start/end keyframes |
-| Registered character animation | LTX / H3 | Visual editor or JSON spec; references, palette, anchor and technical QC |
+| Registered character animation | LTX / H3 | Video authoring or JSON spec; references, palette, anchor and technical QC |
+| Rigged character animation | CPU weighted rig renderer | Authored clip JSON or Animations workspace; rendered atlas, technical QC and owner review |
 | Music | ACE-Step 1.5 | Prompt and duration |
 | Sound effect | AudioGen | Prompt and duration |
 | Existing project production task | Adapter-declared engine / CPU | Import from a trusted local production adapter |

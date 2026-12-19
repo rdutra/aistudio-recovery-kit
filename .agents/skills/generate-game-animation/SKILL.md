@@ -1,11 +1,13 @@
 ---
 name: generate-game-animation
-description: Generate reviewable 2D character animations. Use Phosphene H3 full-frame sprites for illustrated character acting; use CPU cutout rigs for suitable mechanical or explicitly modular motion. Use for game character motion, loops and transitions.
+description: Generate reviewable 2D character animations using authored continuous weighted CPU rigs or Phosphene H3/LTX video-to-sprite motion, according to project policy. Use for character loops, actions and transitions.
 metadata:
   short-description: Generate game character animations
 ---
 
 # Generate game character animation
+
+Read `~/AIStudio/docs/character-animation-workflow.md` for the end-to-end procedure and the target project animation guide before authoring.
 
 Run the studio tool commands from the primary checkout at `~/AIStudio` (not the current game repository or a dmux worktree). Use absolute paths for game inputs when switching directories.
 
@@ -19,7 +21,7 @@ characters, prefer verified current library poses and exact pinned palette/
 style revision. Inspect the library API before assuming a pose is canonical.
 Do not silently activate a different revision or promote provisional art. Agents can use
 the editor validate/submit API for its supported subset. Offline validation
-is not a live capability check or a finalized motion family. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. CPU rigs and the standalone autonomous semantic-correction pipeline are not direct queue submission types.
+is not a live capability check or a finalized motion family. The managed adapter runs registered sprite export and technical QC; a project adapter may impose additional gates. Authored CPU rigs are a separate direct queue submission type (`kind: rig`, `clip_path`) or can be submitted by **Animations → Create & edit → Render for review**; use the unified v1.1 weighted rig standard for articulated characters. The standalone autonomous semantic-correction pipeline is not a direct queue submission type.
 Record the returned attempt ID, respect the existing queue order and pause
 state, and inspect the final candidate in Review & Validation. A submission
 is not a completed asset or an approval. Do not resume a paused queue or
@@ -35,7 +37,7 @@ launch competing work or bypass locks. Read-only diagnostics remain available.
 
 For registered production projects, read the current Pipeline settings (GET /api/projects/{id}/pipeline-settings). When rigged_animation_enabled is true, author character motion using approved layered rigs and authored clips (the current Linda r005 project-specific rig workflow or the CPU rig renderer as appropriate). Do not submit LTX/H3 character motion or automatic video corrections as a workaround. Keep missing rigs/poses in the Rig authoring backlog until a reviewed candidate exists. Do not reuse historical rigs for a newer design revision. Static pose art, cinematics, CPU validation and existing approvals are separate.
 
-For full-frame illustrated characters, prefer Phosphene H3 keyframes for locomotion and expressive acting when the live engine supports the required preset. Use CPU cutout rigs where appropriate for explicitly modular or mechanical motion. Select the backend based on the project's art direction and motion requirements. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve immutable revisions. Use High for final-quality review subject to live capability and memory; no generation is production-approved without playback review.
+For flat-shaded articulated characters, prefer continuous weighted rigs for repeatable locomotion, idle, dialogue and simple interaction. Consider Phosphene H3 keyframes or LTX for full-frame expressive acting or difficult perspective changes when project policy and live capabilities permit. Rigid cutouts are legacy for articulated limbs; rigid props and non-articulating parts are permitted. Select the backend based on the project's art direction and motion requirements. Read `~/AIStudio/tools/sprite-processor/ANIMATION_TRANSITIONS.md` for registered keyframes, state graphs, cycle extraction and phase-aware transitions. Preserve immutable revisions. Use High for final-quality review subject to live capability and memory; no generation is production-approved without playback review.
 
 ## Video backend (complex acting and appropriate artwork)
 

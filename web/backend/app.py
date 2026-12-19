@@ -381,7 +381,7 @@ def skill(name: str):
 
 
 # Persistent studio queue is separate from the upstream engine queue.
-from studio_jobs import Store, Submit, Reorder, Review, Resume, Correction
+from studio_jobs import Store, Submit, Reorder, Review, Resume, Correction, ImageCorrection
 
 def studio_store():
     return Store(ROOT, STATE)
@@ -391,6 +391,18 @@ def studio_queue():
     from queue_labels import enrich
     store=studio_store()
     return enrich(store,store.listing())
+
+@app.get("/api/queue/archived")
+def archived_studio_jobs():
+    return studio_store().archived()
+
+@app.post("/api/queue/archive-rejected")
+def archive_rejected_studio_jobs():
+    return studio_store().archive_rejected()
+
+@app.post("/api/queue/{job_id}/restore")
+def restore_studio_job(job_id:str):
+    return studio_store().restore_archived(job_id)
 
 @app.post("/api/queue/submit", status_code=201)
 def submit_studio_job(payload: Submit):
@@ -419,6 +431,63 @@ def list_rig_corrections():
 @app.post("/api/queue/{job_id}/correction", status_code=201)
 def submit_rig_correction(job_id: str, payload: Correction):
     return studio_store().correct(job_id,payload)
+
+@app.get("/api/queue/wizard-images")
+def wizard_images(project_id:int|None=None):
+    return studio_store().wizard_images(project_id)
+
+@app.post("/api/queue/{job_id}/media-correction", status_code=201)
+@app.post("/api/queue/{job_id}/image-correction", status_code=201)
+def correct_studio_image(job_id:str, payload:ImageCorrection):
+    return studio_store().correct_image(job_id,payload)
+
+@app.post("/api/queue/{job_id}/animation-correction-draft")
+def animation_correction_draft(job_id:str):
+    return studio_store().animation_correction_draft(job_id)
+
+import auto_rig
+class AutoRigInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    project_id:int
+    character:str=Field(pattern="^[A-Za-z0-9_-]{1,80}$")
+    garment:Literal["trousers","skirt"]
+    landmarks:dict[str,list[float]]
+    mask_png:str|None=Field(default=None,max_length=25165824)
+
+@app.get("/api/queue/{job_id}/rig-landmarks")
+def rig_landmarks(job_id:str,project_id:int):
+    return auto_rig.analyze(studio_store(),job_id,project_id)
+
+@app.post("/api/queue/{job_id}/build-rig",status_code=201)
+def build_approved_rig(job_id:str,payload:AutoRigInput):
+    return auto_rig.build(studio_store(),job_id,payload.project_id,payload.character,payload.garment,payload.landmarks,payload.mask_png)
+
+@app.get("/api/rig-imports/{name}/landmarks")
+def imported_rig_landmarks(name:str,project_id:int):
+    store=studio_store()
+    return auto_rig.analyze_source(store,auto_rig.imported_source(store,name,project_id))
+
+class ImportedRigInput(AutoRigInput):
+    reviewed:StrictBool
+
+@app.post("/api/rig-imports/{name}/build",status_code=201)
+def build_imported_rig(name:str,payload:ImportedRigInput):
+    if not payload.reviewed:
+        raise HTTPException(422,"Review the imported image before building")
+    store=studio_store()
+    source=auto_rig.imported_source(store,name,payload.project_id)
+    return auto_rig.build_source(store,source,payload.project_id,payload.character,
+                                 payload.garment,payload.landmarks,payload.mask_png)
+
+@app.get("/api/rig-imports/{name}/image")
+def imported_rig_image(name:str,project_id:int):
+    source=auto_rig.imported_source(studio_store(),name,project_id)
+    path=Path(source["path"])
+    return FileResponse(path,media_type=MEDIA[path.suffix.lower()])
+
+@app.get("/api/queue/{job_id}/approved-image")
+def approved_studio_image(job_id:str):
+    return studio_store().approved_image(job_id)
 
 @app.post("/api/queue/{job_id}/retry", status_code=201)
 def retry_studio_job(job_id: str):
@@ -631,8 +700,36 @@ class AnimationEditorInput(BaseModel):
     project_id:int|None=None
     spec:dict
 class AnimationEditorSubmit(AnimationEditorInput):
+    correction_job:str|None=Field(default=None,pattern="^[0-9a-f]{32}$")
     title:str=Field(min_length=1,max_length=160)
     digest:str=Field(pattern="^[0-9a-f]{64}$")
+@app.post("/api/reference-images/import", status_code=201)
+async def import_reference_image(request: Request, name: str=Query(..., max_length=200)):
+    from uuid import uuid4
+    from studio_jobs import IMAGE
+    suffix=Path(name).suffix.lower()
+    if suffix not in IMAGE:
+        raise HTTPException(422, "Choose a PNG, JPEG or WebP image")
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>50*1024**2:
+            raise HTTPException(413, "Image exceeds 50 MiB")
+    valid = (
+        suffix==".png" and data.startswith(b"\x89PNG\r\n\x1a\n") and len(data)>=24
+        or suffix in (".jpg",".jpeg") and data.startswith(b"\xff\xd8\xff") and len(data)>=4
+        or suffix==".webp" and data[:4]==b"RIFF" and data[8:12]==b"WEBP" and len(data)>=16
+    )
+    if not valid:
+        raise HTTPException(422, "Image contents do not match the selected format")
+    folder=ROOT/"outputs"/"reference-imports"
+    folder.mkdir(parents=True,exist_ok=True)
+    if not folder.resolve().is_relative_to((ROOT/"outputs").resolve()):
+        raise HTTPException(409, "Reference import directory is outside studio outputs")
+    path=folder/(uuid4().hex+suffix)
+    with path.open("xb") as out: out.write(data)
+    return {"path":str(path.resolve()),"name":Path(name).name}
+
 @app.get("/api/animation-editor/files")
 def animation_files(project_id:int|None=None,scope:Literal["project","outputs"]="outputs",directory:str=Query("",max_length=4096),kind:Literal["image","palette"]="image"):
     return validation_call(editor.browse,studio_store(),project_id,scope,directory,kind)
@@ -649,7 +746,7 @@ def animation_validate(payload:AnimationEditorInput):
     return validation_call(editor.validate,studio_store(),payload.project_id,payload.spec)
 @app.post("/api/animation-editor/submit",status_code=201)
 def animation_submit(payload:AnimationEditorSubmit):
-    return validation_call(editor.submit,studio_store(),payload.project_id,payload.title,payload.spec,payload.digest)
+    return validation_call(editor.submit,studio_store(),payload.project_id,payload.title,payload.spec,payload.digest,payload.correction_job)
 
 import rig_editor
 class RigEditorInput(BaseModel):
@@ -669,6 +766,21 @@ class RigSavedInput(BaseModel):
 @app.post("/api/rig-editor/queue-saved",status_code=201)
 def rig_queue_saved(payload:RigSavedInput):
     return validation_call(rig_editor.queue_saved,studio_store(),payload.project_id,payload.source,payload.source_digest,payload.title)
+
+import rig_occlusion
+
+class RigOcclusionInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    project_id:int|None=None
+    source:str=Field(max_length=4096)
+    source_digest:str=Field(pattern="^[0-9a-f]{64}$")
+    part:str=Field(max_length=80)
+    operation:Literal["suggest","stress","save"]
+    png:str|None=Field(default=None,max_length=12*1024*1024)
+
+@app.post("/api/rig-editor/occlusion")
+def rig_occlusion_repair(payload:RigOcclusionInput):
+    return validation_call(rig_occlusion.repair,studio_store(),payload.project_id,payload.source,payload.source_digest,payload.part,payload.operation,payload.png)
 
 @app.get("/api/rig-editor/reviews")
 def rig_reviews(project_id:int|None=None,status:Literal["review","approved","rejected","superseded","in_progress","all"]="review"):
@@ -697,9 +809,67 @@ def create_style(project_id:int,payload:library.StyleInput):
 @app.post("/api/projects/{project_id}/library/characters",status_code=201)
 def create_character(project_id:int,payload:library.CharacterInput):
     return validation_call(library.create,studio_store(),coverage_project(project_id),"character",payload)
+@app.post("/api/projects/{project_id}/library/characters/{character_id}/pose-decision",status_code=201)
+def decide_character_pose(project_id:int,character_id:str,payload:library.PoseDecision):
+    return validation_call(library.pose_decision,studio_store(),coverage_project(project_id),character_id,payload)
 @app.post("/api/projects/{project_id}/library/activate")
 def activate_library(project_id:int,payload:library.Activate):
     return validation_call(library.activate,studio_store(),coverage_project(project_id),payload)
+
+import art_direction
+class StyleChoice(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    id:str=Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    revision:str=Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+class DirectionSelection(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    style:StyleChoice|None
+
+@app.get("/api/projects/{project_id}/image-art-direction")
+def get_image_art_direction(project_id:int):
+    project=coverage_project(project_id)
+    store=studio_store()
+    def get():
+        with store.tx() as c:
+            return art_direction.selection(c,store,project)
+    return validation_call(get)
+
+@app.post("/api/projects/{project_id}/image-art-direction")
+def set_image_art_direction(project_id:int,payload:DirectionSelection):
+    return validation_call(art_direction.select,studio_store(),coverage_project(project_id),
+                           payload.style.model_dump() if payload.style else None)
+
+import image_prompt_template
+class ImageTemplateSettings(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    template:str=Field(min_length=1,max_length=4000)
+    finish:Literal["project","clean_edges"]
+
+@app.get("/api/projects/{project_id}/image-prompt-template")
+def get_image_prompt_template(project_id:int):
+    project=coverage_project(project_id)
+    with studio_store().tx() as c:
+        return image_prompt_template.read(c,project)
+
+@app.post("/api/projects/{project_id}/image-prompt-template")
+def save_image_prompt_template(project_id:int,payload:ImageTemplateSettings):
+    return validation_call(image_prompt_template.save,studio_store(),coverage_project(project_id),
+                           payload.template,payload.finish)
+
+@app.get("/api/projects/{project_id}/image-art-direction/document")
+def art_direction_document(project_id:int,path:str=Query(min_length=1,max_length=1024)):
+    project=coverage_project(project_id)
+    root=Path(project["root"]).resolve()
+    candidate=(root/path).resolve()
+    if not candidate.is_relative_to(root) or candidate.suffix.lower()!=".md" or not candidate.is_file():
+        raise HTTPException(404,"Project Markdown document not found")
+    if candidate.stat().st_size>16000:
+        raise HTTPException(422,"Document is too large; paste the relevant guidelines instead")
+    text=candidate.read_text(encoding="utf-8")
+    if len(text)>4000:
+        raise HTTPException(422,"Guidelines exceed 4000 characters; paste the relevant sections instead")
+    return {"text":text,"path":str(candidate)}
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

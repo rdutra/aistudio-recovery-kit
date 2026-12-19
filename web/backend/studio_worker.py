@@ -105,6 +105,7 @@ def build_command(store,row,out):
     root=store.root; tools=root/"tools"
     p=json.loads(row["params"]);kind=row["kind"]
     env=os.environ.copy()
+    env.pop("AISTUDIO_ART_DIRECTION",None)
     env["PHOSPHENE_URL"]=PH
     env["PHOSPHENE_OUTPUT_DIR"]=str(out)
     env["PHOSPHENE_JOB_RECEIPT"]=str(out/"phosphene-job-receipt.json")
@@ -113,12 +114,32 @@ def build_command(store,row,out):
     def python(tool):return str(tools/tool/".venv/bin/python")
     def scheduler(py,cmd):return [py,str(tools/"gpu-job-scheduler/gpu_job_scheduler.py"),"--wait-timeout","0","--",*cmd]
     py=python("phosphene-client")
-    if kind=="production":return production_dispatch.command(store,row,out),env
+    if kind=="production":
+        import art_direction
+        with store.tx() as c:
+            _,project=store.allowed_roots(c,row["project_id"])
+            direction=art_direction.selection(c,store,project)
+        if direction:
+            env["AISTUDIO_ART_DIRECTION"]=json.dumps(direction)
+            (out/"art-direction.json").write_text(json.dumps(direction,indent=2))
+        return production_dispatch.command(store,row,out),env
     if kind=="rig":return [python("sprite-processor"),str(tools/"rig-animation/render_rig_animation.py"),p["clip_path"],"--output-root",str(out)],env
     if kind=="image":
-        (out/"prompt.txt").write_text(p["prompt"])
-        cmd=[py,str(tools/"phosphene-client/phosphene_image_client.py"),"--prompt-file",str(out/"prompt.txt"),"--output",str(out/"candidate.png"),"--seed",str(p["seed"]),"--aspect",p["aspect"],"--preset","flux3_distilled_q4"]
-        if p.get("reference"):cmd+=["--reference",p["reference"]]
+        import art_direction
+        direction=p.get("art_direction")
+        style_ref=((direction or {}).get("reference") or {})
+        explicit=p.get("reference")
+        style_used=bool(style_ref) and (not explicit or any(
+            x.get("path")==explicit and x.get("sha256")==style_ref.get("sha256")
+            for x in json.loads(row["inputs"])))
+        import image_prompt_template
+        subject=image_prompt_template.compose(p["prompt"],p.get("prompt_template"))
+        (out/"prompt.txt").write_text(art_direction.prompt(subject,direction,style_used,p.get("render_finish") or "project"))
+        if p.get("prompt_template"):(out/"prompt-template.json").write_text(json.dumps(p["prompt_template"],indent=2))
+        if direction:(out/"art-direction.json").write_text(json.dumps(direction,indent=2))
+        cmd=[py,str(tools/"phosphene-client/phosphene_image_client.py"),"--prompt-file",str(out/"prompt.txt"),"--output",str(out/"candidate.png"),"--seed",str(p["seed"]),"--aspect",p["aspect"],"--preset",p.get("preset") or "flux3_distilled_q4"]
+        reference=p.get("reference") or ((direction or {}).get("reference") or {}).get("path")
+        if reference:cmd+=["--reference",reference]
         return scheduler(py,cmd),env
     if kind=="video":
         cmd=[py,str(tools/"phosphene-client/phosphene_client.py"),"--engine","h3" if p["mode"]=="keyframe" else "ltx","--mode",p["mode"],"--prompt="+p["prompt"],"--duration",str(p["duration"]),"--width",str(p["width"]),"--height",str(p["height"]),"--quality",p["quality"],"--h3-quality",p["h3_quality"],"--h3-length",p["h3_length"],"--seed",str(p["seed"]),"--job-timeout","7200","--output-name",row["id"]]

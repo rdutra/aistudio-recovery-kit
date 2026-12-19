@@ -69,6 +69,62 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.post(f"/{j}/review",{"decision":"approve","artifact_digest":digest}).status_code,409)
         self.assertEqual(self.post(f"/{j}/review",{"decision":"reject","artifact_digest":digest}).json()["status"],"rejected")
         self.assertEqual(self.post(f"/{j}/retry").json()["attempt"],2)
+    def test_wizard_image_correction_preserves_reference_and_history(self):
+        f=self.outputs/"style.png";f.write_bytes(b"style")
+        job=self.submit(params={"prompt":"first","reference":str(f),"seed":42})
+        j=job["id"];self.post("/resume");self.store.claim(j)
+        out=self.store.output_dir(j);out.mkdir(parents=True)
+        (out/"candidate.png").write_bytes(b"candidate")
+        items,digest=self.store.inventory(j)
+        self.store.finish(j,"review","ready",items,digest)
+        self.post(f"/{j}/review",{"decision":"reject","artifact_digest":digest,"notes":"Use a skirt"})
+        self.assertEqual(self.post(f"/{j}/image-correction",{"prompt":" ","seed":43}).status_code,422)
+        result=self.post(f"/{j}/image-correction",{"prompt":"front with skirt","seed":43})
+        self.assertEqual(result.status_code,201,result.text)
+        new=result.json()
+        self.assertEqual((new["lineage"],new["parent_id"],new["attempt"]),(j,j,2))
+        self.assertEqual(new["params"]["prompt"],"front with skirt")
+        self.assertEqual(Path(new["params"]["reference"]).read_bytes(),b"style")
+        self.assertNotEqual(new["params"]["reference"],job["params"]["reference"])
+        self.assertEqual(self.store.get(j)["review_notes"],"Use a skirt")
+        self.assertEqual(self.post(f"/{j}/image-correction",{"prompt":"again","seed":1}).status_code,409)
+        self.assertEqual(self.client.get(f"/api/queue/{new['id']}/approved-image").status_code,409)
+
+    def test_correct_retried_image_with_inherited_snapshot(self):
+        f=self.outputs/"style.png";f.write_bytes(b"style")
+        first=self.submit(params={"prompt":"first","reference":str(f)})
+        j=first["id"];self.post("/resume");self.store.claim(j)
+        out=self.store.output_dir(j);out.mkdir(parents=True)
+        (out/"candidate.png").write_bytes(b"image")
+        items,digest=self.store.inventory(j);self.store.finish(j,"review","ready",items,digest)
+        self.post(f"/{j}/review",{"decision":"reject","artifact_digest":digest})
+        retry=self.post(f"/{j}/retry").json();k=retry["id"];self.store.claim(k)
+        out=self.store.output_dir(k);out.mkdir(parents=True)
+        (out/"candidate.png").write_bytes(b"image2")
+        items,digest=self.store.inventory(k);self.store.finish(k,"review","ready",items,digest)
+        self.post(f"/{k}/review",{"decision":"reject","artifact_digest":digest})
+        result=self.post(f"/{k}/media-correction",{"prompt":"plain clothing","seed":43})
+        self.assertEqual(result.status_code,201,result.text)
+        self.assertEqual(Path(result.json()["params"]["reference"]).read_bytes(),b"style")
+
+    def test_legacy_image_correction_refreshes_reused_seed(self):
+        j,digest,_=self.ready()
+        self.post(f"/{j}/review",{"decision":"reject","artifact_digest":digest})
+        result=self.post(f"/{j}/media-correction",{"prompt":"HR woman\nCorrection requested: too detailed","seed":42})
+        self.assertEqual(result.status_code,201,result.text)
+        params=result.json()["params"]
+        self.assertEqual(params["prompt"],"HR woman")
+        self.assertNotEqual(params["seed"],42)
+
+    def test_wizard_approved_image_checks_digest(self):
+        j,digest,folder=self.ready()
+        self.post(f"/{j}/review",{"decision":"approve","artifact_digest":digest})
+        r=self.client.get(f"/api/queue/{j}/approved-image")
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(Path(r.json()["path"]).read_bytes(),b"image")
+        (folder/"candidate.png").write_bytes(b"changed")
+        self.assertEqual(self.client.get(f"/api/queue/{j}/approved-image").status_code,409)
+
     def test_crash_recovery_hold(self):
         j=self.submit()["id"];self.post("/resume");self.store.claim(j);self.store.recover()
         self.assertEqual(self.store.get(j)["status"],"interrupted")
@@ -139,6 +195,45 @@ class QueueTests(unittest.TestCase):
         out=self.store.output_dir(j["id"]);out.mkdir(parents=True)
         cmd,_=worker.build_command(self.store,row,out)
         self.assertTrue(cmd[1].endswith("generate_game_animation.py"));self.assertNotIn("gpu_job_scheduler.py",cmd)
+    def test_wizard_video_correction_and_animation_draft(self):
+        j=self.submit(kind="video",params={"prompt":"walk","mode":"t2v"})["id"]
+        self.post("/resume");self.store.claim(j)
+        out=self.store.output_dir(j);out.mkdir(parents=True)
+        (out/"candidate.mp4").write_bytes(b"video")
+        items,digest=self.store.inventory(j);self.store.finish(j,"review","ready",items,digest)
+        self.post(f"/{j}/review",{"decision":"reject","artifact_digest":digest,"notes":"Slow down"})
+        result=self.post(f"/{j}/image-correction",{"prompt":"slow walk","seed":7})
+        self.assertEqual(result.status_code,201,result.text)
+        self.assertEqual(result.json()["kind"],"video")
+        self.assertEqual(result.json()["params"]["mode"],"t2v")
+        self.store.cancel(result.json()["id"])
+        source=Path(__file__).resolve().parents[2]
+        schema=self.root/"tools/game-animation/animation.schema.json"
+        schema.parent.mkdir(parents=True);schema.write_bytes((source/"tools/game-animation/animation.schema.json").read_bytes())
+        spec=json.loads((source/"tools/game-animation/examples/smoke-test.json").read_text())
+        (self.outputs/"start.png").write_bytes(b"start")
+        (self.outputs/"palette.json").write_text("{}")
+        spec["starting_image"]="start.png";spec["palette"]["path"]="palette.json"
+        path=self.outputs/"animation.json";path.write_text(json.dumps(spec))
+        a=self.submit(kind="animation",params={"spec_path":str(path)})["id"]
+        self.store.claim(a)
+        out=self.store.output_dir(a);out.mkdir(parents=True)
+        (out/"sheet.png").write_bytes(b"sheet")
+        items,digest=self.store.inventory(a);self.store.finish(a,"review","ready",items,digest)
+        self.post(f"/{a}/review",{"decision":"reject","artifact_digest":digest,"notes":"Fix timing"})
+        result=self.post(f"/{a}/animation-correction-draft")
+        self.assertEqual(result.status_code,200,result.text)
+        draft=result.json()
+        self.assertEqual(draft["notes"],"Fix timing")
+        self.assertEqual(Path(draft["spec"]["starting_image"]).read_bytes(),b"start")
+        self.assertTrue(Path(draft["spec"]["starting_image"]).is_relative_to(self.outputs.resolve()))
+        from studio_jobs import Submit
+        fixed=self.store.submit(Submit(title="Corrected",kind="animation",params={"spec_path":str(path)}),correction_of=a)
+        self.assertEqual((fixed["lineage"],fixed["parent_id"],fixed["attempt"]),(a,a,2))
+        with self.assertRaises(Exception):
+            self.store.submit(Submit(title="Duplicate",kind="animation",params={"spec_path":str(path)}),correction_of=a)
+
+
     def test_worker_runs_real_subprocess_without_gpu(self):
         import sys
         j=self.submit()["id"];self.post("/resume");row=self.store.claim(j)

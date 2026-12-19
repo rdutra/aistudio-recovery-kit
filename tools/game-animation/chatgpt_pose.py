@@ -32,6 +32,9 @@ def generate(folder,model='gpt-6.2-sol',timeout=300):
  home=Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex'))).resolve();images=home/'generated_images';exe=shutil.which('codex')
  if not exe:raise PoseFallbackError('Codex CLI not installed')
  prompt='Use the built-in image_gen tool exactly once to generate ONE static full-body game sprite, using the attached approved reference. Do not use shell commands, API scripts, or any alternative generator. Preserve the character identity and flat illustration style. The entire body including feet must fit with generous margin. Use an opaque, uniform pure green RGB (0,255,0) background, not transparency. Fixed orthographic camera. No lettering, grid, extra views, or props beyond the request. Do not change the reference. Return the generated image path.\n\n'+(folder/'prompt.txt').read_text()
+ direction=json.loads(os.environ.get('AISTUDIO_ART_DIRECTION','null'))
+ if direction:
+  prompt+='\n\nProject art direction ('+direction['name']+' · '+direction['revision']+'):\n'+direction['description']
  started=time.time();trace=folder/'chatgpt-image-trace.jsonl'
  with tempfile.TemporaryDirectory(prefix='aistudio-pose-') as td:
   cmd=[exe,'exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--sandbox','read-only','--enable','image_generation','-c','approval_policy="never"','-c','model_reasoning_effort="low"','--model',model,'--json','--image',str(ref),'--','-']

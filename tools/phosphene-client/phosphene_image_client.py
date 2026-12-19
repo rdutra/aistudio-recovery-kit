@@ -49,6 +49,9 @@ def generate(reference, prompt, output, seed, preset=PRESET, aspect="1:1s", clie
         raise ClientError("Only explicit FLUX 3 presets allowed")
     preflight(client,preset,aspect)
     payload = payload_for(reference,prompt,seed,preset,aspect,output.parent.name)
+    # The live engine status has verified the complete cache above. Phosphene's
+    # generic repository gate can misreport Base Q4 as missing even at zero bytes.
+    payload["download_ok"]="1"
     interrupted=threading.Event()
     old={}
     def handler(sig,frame): interrupted.set()
@@ -102,6 +105,7 @@ def generate(reference, prompt, output, seed, preset=PRESET, aspect="1:1s", clie
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--project-id",type=int,help="Use the project art direction saved in Studio")
     p.add_argument("--reference",type=Path)
     p.add_argument("--prompt-file",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
@@ -112,6 +116,16 @@ def main():
     a=p.parse_args()
     try:
         prompt=a.prompt_file.read_text()
+        import os
+        direction=json.loads(os.environ.get("AISTUDIO_ART_DIRECTION","null"))
+        if a.project_id is not None:
+            if direction:raise ValueError("Use either --project-id or inherited art direction")
+            from project_art_direction import load
+            direction=load(a.project_id)
+        if direction:
+            prompt += "\n\nProject art direction ("+direction["name"]+" · "+direction["revision"]+"):\n"+direction["description"]
+            if a.reference is None and direction.get("reference"):
+                a.reference=Path(direction["reference"]["path"])
         if a.dry_run:
             print(json.dumps({"payload":payload_for(a.reference,prompt,a.seed,a.preset,a.aspect,a.output.parent.name),"capability":preflight(PhospheneClient(),a.preset,a.aspect)},indent=2))
         else:

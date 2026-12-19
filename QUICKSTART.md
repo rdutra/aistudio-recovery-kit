@@ -1,7 +1,8 @@
 # AIStudio Quickstart
 
 Install, restore and run AIStudio on an Apple Silicon Mac.
-See the [HTML instruction manual](docs/instruction-manual.html) for all workflows. Skip prerequisites
+See the [HTML instruction manual](docs/instruction-manual.html) for all workflows.
+For character motion production, follow the [end-to-end animation workflow](docs/character-animation-workflow.md). Skip prerequisites
 that are already installed. For normal day-to-day use, start at step 4.
 
 ## 1. Install prerequisites and clone
@@ -100,8 +101,9 @@ stored under `outputs/studio-jobs/<attempt-id>/`. Check execution logs or
 the worker message if the job waits.
 
 For video, select LTX T2V/I2V or H3 keyframes; H3 needs both start and end
-images. For registered character animation, use **Animation editor** or submit a validated JSON spec
-(see [animation guide](tools/game-animation/README.md)). Paths must be
+images. For registered video character animation, use **Advanced tools → Video authoring** or submit a validated JSON spec
+(see [animation guide](tools/game-animation/README.md)). For a weighted CPU
+rig, use **Animations → Create & edit** or submit a rig clip JSON directly. Paths must be
 absolute or `~/...` and inside the chosen project or shared outputs.
 
 For audio, open **Tools**:
@@ -112,8 +114,7 @@ For audio, open **Tools**:
 - AudioGen: Enable, then enter a sound-effect prompt and duration (0.5–15 s).
   It loads on demand, not as a permanent service.
 
-All five direct submission types share one dispatch order. The current
-resource gate requires Phosphene telemetry even for audio work.
+Direct submission types share one dispatch order. CPU rigs check native memory pressure and the shared dispatch lease without requiring Phosphene; the audio resource gate still requires Phosphene telemetry.
 
 ### Register reusable character references
 
