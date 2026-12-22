@@ -73,10 +73,24 @@ def catalog(store,project_id):
                     # Explicit historical naming exception: these board
                     # gesture IDs encoded their revision in the motion name.
                     if rig["character"]=="linda" and re.fullmatch(r"board_inspect_back_v[0-9]+",family):family="board_inspect_back"
-                    items.append({"path":str(cp),"character":rig["character"],"direction":rig["direction"],"clip":clip["id"],"family":family,"revision":clip["revision"],"status":state,"job_id":job_id,"review_notes":review_notes,"reference":str((rp.parent/rig["references"][0]).resolve()) if rig["references"] else None,"source_digest":fingerprint(deps),"modified":cp.stat().st_mtime})
+                    items.append({"path":str(cp),"character":rig["character"],"direction":rig["direction"],"clip":clip["id"],"family":family,"revision":clip["revision"],"status":state,"job_id":job_id,"review_notes":review_notes,"reference":str((rp.parent/rig["references"][0]).resolve()) if rig["references"] else None,"character_revision":rig.get("character_revision"),"source_digest":fingerprint(deps),"modified":cp.stat().st_mtime})
                 except (OSError,ValueError,TypeError,KeyError):continue
+    # When a character has registered revision-specific rigs, keep older
+    # source rigs in History and show the active character revision by default.
+    if project_id is not None:
+        with store.tx() as c:
+            _, project = store.allowed_roots(c, project_id)
+            import character_library
+            character_library.schema(c)
+            active = dict(c.execute("SELECT id,revision FROM library_current WHERE project_root=? AND kind='character'", (project["root"],)).fetchall())
+        current_rigs = {i["character"] for i in items if i.get("character_revision") and active.get(i["character"]) == i["character_revision"]}
+        for i in items:
+            i["superseded"] = i["character"] in current_rigs and i.get("character_revision") != active.get(i["character"])
     groups={}
     for i in sorted(items,key=lambda x:(x["modified"],x["path"]),reverse=True):
+        if i.get("superseded"):
+            i["latest"]=False
+            continue
         k=(i["character"],i["direction"],i["family"])
         i["latest"]=k not in groups;groups.setdefault(k,i["path"])
     return sorted(items,key=lambda x:(x["character"],x["direction"],x["family"],-x["modified"],x["path"]))

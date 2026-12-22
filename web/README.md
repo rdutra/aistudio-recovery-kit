@@ -430,3 +430,15 @@ The main navigation now groups Dashboard, Characters, Animations, Assets and Job
 - Review: one rig candidate inbox with historical filters. Rejected candidates link back to their matching editable revision where available.
 - Approved exports: explicit Godot media-export preview and confirmation. Export is not gameplay integration and existing approvals are not proof of publication.
 - Game requirements: opens the existing coverage workspace. Global pause/resume is available with explicit confirmation on resume. The library's exact-draft render action verifies the source digest and avoids duplicate attempts. Unsaved rig edits survive library refresh/tab changes; leaving the editor, switching project or loading another clip requires confirmation.
+
+## Sprite consistency and game motions
+
+Open Characters and select a registered character profile under Sprite consistency.
+Adjust uniform scale and offsets for linked sheets, preview the fixed-palette result,
+then save corrected copies. Preview checks the declared transition handoffs and rejects
+cropping. Saved copies include the profile and a report. The game is updated through
+its own installation workflow.
+
+The Game motion library plays the registered game atlases at their native timing.
+Select a comparison reference and use the guides to inspect size and proportions.
+Anatomical changes require an authored pose or rig correction.

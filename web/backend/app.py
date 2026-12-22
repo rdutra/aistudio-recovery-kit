@@ -871,5 +871,52 @@ def art_direction_document(project_id:int,path:str=Query(min_length=1,max_length
         raise HTTPException(422,"Guidelines exceed 4000 characters; paste the relevant sections instead")
     return {"text":text,"path":str(candidate)}
 
+import sprite_corrections
+
+class SpritePreviewInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    path:str=Field(min_length=1,max_length=4096)
+    digest:str=Field(pattern="^[0-9a-f]{64}$")
+    overrides:dict[str,dict[str,dict[str,float]]]=Field(default_factory=dict)
+
+class SpriteSaveInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    id:str=Field(pattern="^[0-9a-f]{32}$")
+
+def correction_store(project_id):
+    coverage_project(project_id)
+    return studio_store()
+
+@app.get("/api/projects/{project_id}/sprite-corrections/catalogs")
+def correction_catalogs(project_id:int):
+    return validation_call(sprite_corrections.catalogs,correction_store(project_id),project_id)
+
+@app.get("/api/projects/{project_id}/sprite-corrections/profile")
+def correction_profile(project_id:int,path:str=Query(max_length=4096)):
+    return validation_call(sprite_corrections.load,correction_store(project_id),project_id,path)
+
+@app.post("/api/projects/{project_id}/sprite-corrections/preview")
+def correction_preview(project_id:int,payload:SpritePreviewInput):
+    return validation_call(sprite_corrections.preview,correction_store(project_id),project_id,payload.path,payload.digest,payload.overrides)
+
+@app.post("/api/projects/{project_id}/sprite-corrections/save")
+def correction_save(project_id:int,payload:SpriteSaveInput):
+    return validation_call(sprite_corrections.save,correction_store(project_id),project_id,payload.id)
+
+@app.get("/api/projects/{project_id}/sprite-corrections/contact-sheet")
+def correction_contact_sheet(project_id:int,id:str=Query(pattern="^[0-9a-f]{32}$")):
+    path=validation_call(sprite_corrections.contact_sheet,correction_store(project_id),project_id,id)
+    return FileResponse(path,media_type="image/png")
+
+@app.get("/api/projects/{project_id}/sprite-corrections/motions")
+def correction_motions(project_id:int,path:str=Query(max_length=4096)):
+    return validation_call(sprite_corrections.motions,correction_store(project_id),project_id,path)
+
+@app.get("/api/projects/{project_id}/sprite-corrections/motion-media")
+def correction_motion_media(project_id:int,path:str=Query(max_length=4096),key:str=Query(max_length=100)):
+    image=validation_call(sprite_corrections.motion_media,correction_store(project_id),project_id,path,key)
+    return FileResponse(image,media_type="image/png")
+
+
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

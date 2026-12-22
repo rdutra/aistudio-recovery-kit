@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
+import SpriteCorrections from './SpriteCorrections.vue'
 import ArtDirectionPanel from './ArtDirectionPanel.vue'
 import {libraryRequest,referenceUrl,type Library,type Character,type Style,type Pose,type Palette,type Registration} from './characterLibrary'
 const props=defineProps<{projectId:number|null;projectName:string|null}>()
@@ -51,6 +52,7 @@ async function activate(x:Character|Style){if(props.projectId===null||busy.value
 <p v-if="projectId===null" class="panel empty">Select a registered project. Character and style revisions are scoped to the project, not Shared studio.</p>
 <template v-else>
 <ArtDirectionPanel :project-id="projectId" />
+ <SpriteCorrections :project-id="projectId" />
 <p v-if="error" class="alert" role="alert">{{error}}</p><p v-if="message" class="notice">{{message}}</p>
 <div class="metrics"><article class="panel metric"><span class="eyebrow">CURRENT CHARACTERS</span><strong>{{currentCharacters.length}}</strong><span>{{projectName}}</span></article><article class="panel metric"><span class="eyebrow">APPROVED POSES</span><strong>{{currentPoses.filter(p=>p.status==='approved').length}}</strong><span>Provisional: {{currentPoses.filter(p=>p.status==='provisional').length}}</span></article><article class="panel metric"><span class="eyebrow">STYLE PROFILES</span><strong>{{library.styles.filter(s=>s.active).length}}</strong><span>Exact revisions retained</span></article><article class="panel metric"><span class="eyebrow">HISTORICAL REVISIONS</span><strong>{{library.characters.filter(x=>!x.active).length}}</strong><span>Inactive character records</span></article></div>
 <section class="panel"><div class="section-head"><div class="queue-actions"><button :class="tab==='character'?'primary':'secondary'" @click="changeTab('character')">Characters</button><button :class="tab==='style'?'primary':'secondary'" @click="changeTab('style')">Styles</button></div><button class="primary" @click="edit()">New {{tab==='character'?'character':'style'}} revision</button></div><div class="filters"><input v-model="search" placeholder="Search identity, revision…"><label><span><input type="checkbox" v-model="showHistory"> Include inactive / historical revisions</span></label></div></section>
